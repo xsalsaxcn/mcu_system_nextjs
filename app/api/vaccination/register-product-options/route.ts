@@ -824,6 +824,162 @@ export async function GET(req: NextRequest) {
       }
     }
   }
+  // V6357_SAFE_HEALTHDAY_RECHECK: only recover a missing option when a real,
+  // active same-session allocation and matching SESSION-owned lot are proven.
+  // This is read-only. No inferred allocation, registration, injection or stock writes.
+  const v6357Recovery: {
+    attempted: boolean;
+    recovered: number;
+    allocationRows: number;
+    gates: Array<{ vaccineId: number; lotId: number; reason: string }>;
+  } = { attempted: false, recovered: 0, allocationRows: 0, gates: [] };
+
+  if (serviceStock.enabled) {
+    const recheckAllocations = await supabase
+      .from("vaccination_session_stock_allocations")
+      .select("session_id,vaccine_id,lot_id,service_mode,allocated_qty,active")
+      .eq("session_id", sessionId)
+      .eq("service_mode", "HEALTHDAY")
+      .eq("active", true)
+      .limit(5000);
+    if (recheckAllocations.error) return fail(recheckAllocations.error.message, 500);
+    const rows: any[] = recheckAllocations.data || [];
+    v6357Recovery.allocationRows = rows.length;
+    if (rows.length >= 5000) return fail("Alokasi Session terlalu banyak untuk recheck aman.", 409);
+    const missingRows = rows.filter((row: any) =>
+      !healthdayOptions.some((option: any) =>
+        Number(option.vaccine_id) === Number(row.vaccine_id) &&
+        Number(option.lot_id) === Number(row.lot_id)));
+    if (missingRows.length) {
+      v6357Recovery.attempted = true;
+      const lotIds = Array.from(new Set<number>(missingRows.map((r: any) => Number(r.lot_id || 0))
+        .filter((id: number) => Number.isInteger(id) && id > 0)));
+      const vaccineIds = Array.from(new Set<number>(missingRows.map((r: any) => Number(r.vaccine_id || 0))
+        .filter((id: number) => Number.isInteger(id) && id > 0)));
+      if (lotIds.length && vaccineIds.length) {
+        const [lotsResult, vaccinesResult, itemsResult, movementsResult, bazarResult] = await Promise.all([
+          supabase.from("vaccination_vaccine_lots")
+            .select("id,vaccine_id,lot_number,expiry_date,stock_initial,stock_added,stock_used,stock_scope,stock_session_id,active")
+            .in("id", lotIds).eq("active", true).limit(5000),
+          supabase.from("vaccination_vaccines")
+            .select("id,name,brand,price,price_category,active")
+            .in("id", vaccineIds).eq("active", true).limit(5000),
+          supabase.from("vaccination_registration_items")
+            .select("id,lot_id,service_mode,status,active")
+            .eq("session_id", sessionId).in("lot_id", lotIds)
+            .eq("active", true).limit(20000),
+          supabase.from("vaccination_inventory_movements")
+            .select("lot_id,movement_type,qty")
+            .in("lot_id", lotIds).limit(20000),
+          supabase.from("vaccination_session_stock_allocations")
+            .select("lot_id,service_mode,allocated_qty,active")
+            .eq("session_id", sessionId).eq("service_mode", "BAZAR")
+            .eq("active", true).in("lot_id", lotIds).limit(5000),
+        ]);
+        const broken = [lotsResult, vaccinesResult, itemsResult, movementsResult, bazarResult]
+          .find((result: any) => result.error)?.error;
+        if (broken) return fail("Recheck stok vaksin gagal: " + broken.message, 500);
+        if ((itemsResult.data || []).length >= 20000 ||
+            (movementsResult.data || []).length >= 20000 ||
+            (bazarResult.data || []).length >= 5000 ||
+            (lotsResult.data || []).length >= 5000 ||
+            (vaccinesResult.data || []).length >= 5000) {
+          return fail("Recheck stok vaksin melebihi batas baca aman; tidak membuka registrasi.", 409);
+        }
+        const lots = new Map<number, any>((lotsResult.data || []).map((r: any) => [Number(r.id), r]));
+        const vaccines = new Map<number, any>((vaccinesResult.data || []).map((r: any) => [Number(r.id), r]));
+        const finalStatuses = new Set(["ADMINISTERED", "DONE", "FINISHED"]);
+        const finalByLot = new Map<number, number>();
+        const usedByMode = new Map<string, number>();
+        for (const item of itemsResult.data || []) {
+          const status = String(item.status || "").trim().toUpperCase();
+          if (!finalStatuses.has(status)) continue;
+          const lotId = Number(item.lot_id || 0);
+          const key = `${lotId}:${normalizeServiceMode(item.service_mode)}`;
+          finalByLot.set(lotId, (finalByLot.get(lotId) || 0) + 1);
+          usedByMode.set(key, (usedByMode.get(key) || 0) + 1);
+        }
+        const inTypes = new Set(["STOCK_IN", "IN", "ADD", "ADDED", "RESTOCK", "RETURN_STOCK", "STOCK_RETURN", "RETURN_IN", "ADJUSTMENT_IN", "STOCK_TRANSFER_IN"]);
+        const outTypes = new Set(["STOCK_OUT_ADJUSTMENT", "ADJUSTMENT_OUT", "MANUAL_STOCK_OUT", "STOCK_REDUCTION", "STOCK_TRANSFER_OUT"]);
+        const movementByLot = new Map<number, { inbound: number; outbound: number }>();
+        for (const movement of movementsResult.data || []) {
+          const id = Number(movement.lot_id || 0);
+          const key = String(movement.movement_type || "").trim().toUpperCase();
+          const qty = Math.abs(Number(movement.qty || 0));
+          const current = movementByLot.get(id) || { inbound: 0, outbound: 0 };
+          if (!Number.isFinite(qty)) { current.outbound = Number.POSITIVE_INFINITY; }
+          else if (inTypes.has(key)) current.inbound += qty;
+          else if (outTypes.has(key)) current.outbound += qty;
+          movementByLot.set(id, current);
+        }
+        const bazarReservedByLot = new Map<number, number>();
+        for (const row of bazarResult.data || []) {
+          const id = Number(row.lot_id || 0);
+          bazarReservedByLot.set(id, (bazarReservedByLot.get(id) || 0) +
+            Math.max(0, Number(row.allocated_qty || 0)));
+        }
+        const duplicateAllocations = new Map<string, number>();
+        for (const row of rows) {
+          const key = `${Number(row.vaccine_id)}:${Number(row.lot_id)}`;
+          duplicateAllocations.set(key, (duplicateAllocations.get(key) || 0) + 1);
+        }
+        for (const row of missingRows) {
+          const vaccineId = Number(row.vaccine_id || 0);
+          const lotId = Number(row.lot_id || 0);
+          let reason = "VERIFIED_RECOVERY";
+          const lot = lots.get(lotId);
+          const vaccine = vaccines.get(vaccineId);
+          const key = `${vaccineId}:${lotId}`;
+          const allocated = Number(row.allocated_qty || 0);
+          if (!vaccineId || !lotId || !Number.isFinite(allocated) || allocated <= 0) {
+            reason = "INVALID_ALLOCATION";
+          } else if (duplicateAllocations.get(key) !== 1) {
+            reason = "DUPLICATE_ALLOCATION";
+          } else if (!lot || !vaccine || Number(lot.vaccine_id) !== vaccineId ||
+              String(lot.stock_scope || "").trim().toUpperCase() !== "SESSION" ||
+              Number(lot.stock_session_id || 0) !== sessionId ||
+              /(^|[^A-Z])BAZAR([^A-Z]|$)/i.test(String(vaccine.name || ""))) {
+            reason = "LOT_OR_SESSION_OWNER_MISMATCH";
+          } else {
+            const used = usedByMode.get(`${lotId}:HEALTHDAY`) || 0;
+            const movement = movementByLot.get(lotId) || { inbound: 0, outbound: 0 };
+            const physicalRemaining = Number(lot.stock_initial || 0) +
+              Math.max(Number(lot.stock_added || 0), movement.inbound) -
+              Math.max(Number(lot.stock_used || 0), finalByLot.get(lotId) || 0) -
+              movement.outbound;
+            const bazarReserved = Math.max(0, (bazarReservedByLot.get(lotId) || 0) -
+              (usedByMode.get(`${lotId}:BAZAR`) || 0));
+            const remaining = Math.min(allocated - used, physicalRemaining - bazarReserved);
+            if (!Number.isFinite(remaining) || remaining <= 0) reason = "NO_VERIFIED_REMAINING_STOCK";
+            if (reason === "VERIFIED_RECOVERY") {
+              healthdayOptions.push({
+                id: `healthday-verified-${sessionId}-${vaccineId}-${lotId}`,
+                session_id: sessionId, vaccine_id: vaccineId, lot_id: lotId,
+                dose_number: 1, active: true, vaccine, lot, service_mode: "HEALTHDAY",
+                option_source: "V6357_VERIFIED_ACTIVE_ALLOCATION_RECHECK",
+                sales_options: salesOffersByVaccine.get(vaccineId) || [],
+                service_stock_allocated: allocated,
+                service_stock_used: used,
+                service_stock_remaining: Math.floor(remaining),
+              });
+              v6357Recovery.recovered += 1;
+            }
+          }
+          // Aggregated lot IDs only; no patient information or clinical writes.
+          if (v6357Recovery.gates.length < 40) {
+            v6357Recovery.gates.push({ vaccineId, lotId, reason });
+          }
+        }
+      }
+    }
+    if (!rows.length && !healthdayOptions.length) {
+      v6357Recovery.gates.push({ vaccineId: 0, lotId: 0, reason: "NO_ACTIVE_HEALTHDAY_ALLOCATION" });
+    }
+  }
+  healthdayOptions.sort((a: any, b: any) =>
+    `${a.vaccine?.name || ""} ${a.lot?.lot_number || ""}`.localeCompare(
+      `${b.vaccine?.name || ""} ${b.lot?.lot_number || ""}`, "id"));
+
   healthdayOptionDiagnostics.availableOptions = healthdayOptions.length;
 
   if (healthdayBazarEnabled) {
@@ -935,6 +1091,7 @@ export async function GET(req: NextRequest) {
     bazarOptions,
     serviceStockEnabled: serviceStock.enabled,
     healthdayOptionDiagnostics,
+    v6357Recovery,
     bazarAssignmentReady: bazarAssignments.enabled,
     bazarCatalogCount: bazarOptions.length,
     bazarCatalogSource: "SESSION_ACTIVE_LOTS_PUBLIC_STOCK_PARITY_V577",
