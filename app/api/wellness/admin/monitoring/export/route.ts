@@ -1,4 +1,4 @@
-// WELLNESS_ADMIN_MONITORING_EXPORT_HEALTH_HISTORY_V1
+// WELLNESS_ADMIN_MONITORING_EXPORT_HEALTH_HISTORY_V2_BULK_SHEET
 // Export-only endpoint. It does not mutate monitoring, streak, point, target,
 // nutrition, activity, or clinical records. Participant IDs come from the
 // already-filtered Admin Monitoring UI so Company/Group/Search parity is exact.
@@ -150,26 +150,6 @@ async function pagedRows(
   }
   return all;
 }
-async function mapLimit<T, R>(
-  rows: T[],
-  concurrency: number,
-  worker: (row: T, index: number) => Promise<R>,
-) {
-  const output = new Array<R>(rows.length);
-  let nextIndex = 0;
-  const runners = Array.from(
-    { length: Math.min(Math.max(1, concurrency), Math.max(1, rows.length)) },
-    async () => {
-      for (;;) {
-        const index = nextIndex++;
-        if (index >= rows.length) return;
-        output[index] = await worker(rows[index], index);
-      }
-    },
-  );
-  await Promise.all(runners);
-  return output;
-}
 function latestWith(rows: any[], field: string) {
   return [...(rows || [])]
     .reverse()
@@ -227,7 +207,11 @@ export async function GET(request: NextRequest) {
 
     const supabase = getSupabaseAdmin();
     const [participantResult, companyResult, groupResult] = await Promise.all([
-      supabase.from("wellness_participants").select("*").limit(10000),
+      supabase
+        .from("wellness_participants")
+        .select("*")
+        .in("id", ids)
+        .limit(Math.max(ids.length, 1)),
       supabase.from("wellness_companies").select("id,name,is_active").limit(2000),
       supabase.from("wellness_group_units").select("*").limit(5000),
     ]);
@@ -287,51 +271,68 @@ export async function GET(request: NextRequest) {
       ),
     ]);
 
-    const sheetResults = await mapLimit(
-      participants,
-      6,
-      async (participant: any) => {
-        try {
-          const result: any = await fetchWellnessGoogleSheetRows({
-            code: codeOf(participant),
-            participantId: num(participant?.id),
-            limit: 800,
-          });
-          return {
-            participant_id: num(participant?.id),
-            ok: Boolean(result?.ok),
-            rows: Array.isArray(result?.rows) ? result.rows : [],
-            message: clean(result?.message),
-          };
-        } catch (error: any) {
-          return {
-            participant_id: num(participant?.id),
-            ok: false,
-            rows: [],
-            message: error?.message || "Google Sheet NAKES tidak dapat dibaca.",
-          };
-        }
-      },
-    );
+    // WELLNESS_ADMIN_MONITORING_EXPORT_HEALTH_HISTORY_V2_BULK_SHEET
+    // Critical timeout fix: read Google Sheet NAKES ONCE for the whole export,
+    // then let the existing canonical resolver filter rows by participant ID/KODE.
+    // V1 performed one external Sheet request per participant, which could cause
+    // Vercel HTTP 504 for large cohorts/ranges.
+    let bulkNakesSheet: any = {
+      ok: false,
+      rows: [],
+      message: "",
+    };
+    try {
+      bulkNakesSheet = await fetchWellnessGoogleSheetRows({
+        limit: 12000,
+      });
+    } catch (error: any) {
+      bulkNakesSheet = {
+        ok: false,
+        rows: [],
+        message:
+          error?.message || "Google Sheet NAKES tidak dapat dibaca saat export.",
+      };
+    }
+
+    const bulkNakesRows = Array.isArray(bulkNakesSheet?.rows)
+      ? bulkNakesSheet.rows
+      : [];
+
+    const checkupsByParticipant = new Map<number, any[]>();
+    const miniMcuByParticipant = new Map<number, any[]>();
+    const weightsByParticipant = new Map<number, any[]>();
+
+    for (const row of checkups) {
+      const id = num(row?.participant_id);
+      const list = checkupsByParticipant.get(id) || [];
+      list.push(row);
+      checkupsByParticipant.set(id, list);
+    }
+    for (const row of miniMcu) {
+      const id = num(row?.participant_id);
+      const list = miniMcuByParticipant.get(id) || [];
+      list.push(row);
+      miniMcuByParticipant.set(id, list);
+    }
+    for (const row of weights) {
+      const id = num(row?.participant_id);
+      const list = weightsByParticipant.get(id) || [];
+      list.push(row);
+      weightsByParticipant.set(id, list);
+    }
 
     const clinicalByParticipant = new Map<number, any[]>();
-    const sheetStatusByParticipant = new Map<number, any>();
 
     for (const participant of participants) {
       const id = num(participant?.id);
-      const sheet = sheetResults.find(
-        (item: any) => num(item?.participant_id) === id,
-      );
-      sheetStatusByParticipant.set(id, sheet);
-
       const clinical = resolveCanonicalClinicalHistory({
         participant,
         databaseRows: [
-          ...checkups.filter((row: any) => num(row?.participant_id) === id),
-          ...miniMcu.filter((row: any) => num(row?.participant_id) === id),
-          ...weights.filter((row: any) => num(row?.participant_id) === id),
+          ...(checkupsByParticipant.get(id) || []),
+          ...(miniMcuByParticipant.get(id) || []),
+          ...(weightsByParticipant.get(id) || []),
         ],
-        sheetRows: sheet?.rows || [],
+        sheetRows: bulkNakesRows,
       });
       clinicalByParticipant.set(id, clinical || []);
     }
@@ -503,8 +504,6 @@ export async function GET(request: NextRequest) {
       "Health History",
     );
 
-    const sheetOkCount = sheetResults.filter((item: any) => item?.ok).length;
-    const sheetFailCount = sheetResults.length - sheetOkCount;
     const infoRows = [
       ["Tanggal Mulai", from],
       ["Tanggal Akhir", to],
@@ -512,15 +511,16 @@ export async function GET(request: NextRequest) {
       ["Peserta sesuai filter", participants.length],
       ["Monitoring rows", monitoringRows.length],
       ["Health history rows", historyRows.length],
-      ["Google Sheet NAKES berhasil", sheetOkCount],
-      ["Google Sheet NAKES fallback/error", sheetFailCount],
+      ["Google Sheet NAKES bulk read", bulkNakesSheet?.ok ? "Berhasil" : "Fallback ke database"],
+      ["Google Sheet NAKES rows dibaca", bulkNakesRows.length],
+      ["Google Sheet NAKES message", clean(bulkNakesSheet?.message)],
       [
         "Catatan",
         "Sheet Monitoring mengikuti range aktif. Sheet Health History memuat seluruh riwayat canonical peserta terfilter dan menandai apakah tanggalnya berada dalam range Monitoring.",
       ],
       [
         "Sumber Clinical",
-        "Canonical Clinical History: database checkup/mini MCU/weight + revisi NAKES Google Sheet bila tersedia.",
+        "Canonical Clinical History: database checkup/mini MCU/weight + satu bulk read NAKES Google Sheet bila tersedia.",
       ],
     ];
 
