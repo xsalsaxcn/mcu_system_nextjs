@@ -21,7 +21,7 @@ function downloadCsv(filename:string,headers:string[],body:any[][]){
 function Stat({label,value,note,tone="slate"}:any){const t:any={slate:"bg-white border-slate-200",emerald:"bg-emerald-50 border-emerald-100",orange:"bg-orange-50 border-orange-100",teal:"bg-teal-50 border-teal-100",blue:"bg-blue-50 border-blue-100"};return <div className={`rounded-2xl border p-4 shadow-sm ${t[tone]||t.slate}`}><div className="text-[9px] font-black uppercase tracking-wider text-slate-400">{label}</div><div className="mt-1 text-2xl font-black text-slate-950">{value}</div><div className="mt-1 text-[10px] font-bold text-slate-500">{note}</div></div>}
 export default function MemberMonitoringDashboard({scope}:{scope:"coach"|"admin"}){
  // WELLNESS_MASTER_WORKOUT_ADMIN_EXPORT_RANGE_V126M97_3
- const [mode,setMode]=useState<"daily"|"weekly">("daily"),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[msg,setMsg]=useState(""),[search,setSearch]=useState(""),[company,setCompany]=useState("all"),[group,setGroup]=useState("all"),[date,setDate]=useState(""),[fromDate,setFromDate]=useState(""),[toDate,setToDate]=useState("");
+ const [mode,setMode]=useState<"daily"|"weekly">("daily"),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[exporting,setExporting]=useState(false),[msg,setMsg]=useState(""),[search,setSearch]=useState(""),[company,setCompany]=useState("all"),[group,setGroup]=useState("all"),[date,setDate]=useState(""),[fromDate,setFromDate]=useState(""),[toDate,setToDate]=useState("");
  const endpoint=scope==="coach"?"/api/wellness/coach/monitoring":"/api/wellness/admin/monitoring",back=scope==="coach"?"/wellness/coach":"/wellness/admin";
  useEffect(()=>{if(new URLSearchParams(window.location.search).get("view")==="weekly")setMode("weekly")},[]);
  async function load(){
@@ -44,15 +44,46 @@ export default function MemberMonitoringDashboard({scope}:{scope:"coach"|"admin"
  const daily=useMemo(()=>rows.map((x:any)=>({...x,day:(x.days||[]).find((d:any)=>c(d.date)===date)||x.today})),[rows,date]);
  const periodDays=Math.max(1,Number(data?.period?.days||data?.dates?.length||7));
  const sum=useMemo(()=>daily.reduce((a:any,x:any)=>{const k=c(x?.day?.status?.key);if(k==="on_track")a.on++;else if(k==="not_updated")a.none++;else a.follow++;if(x?.day?.success)a.streak++;return a},{total:daily.length,on:0,follow:0,none:0,streak:0}),[daily]);
+ async function exportAdminWorkbook(){
+  if(scope!=="admin"||exporting)return;
+  const participantIds=rows.map((x:any)=>Number(x?.id||0)).filter((id:number)=>Number.isFinite(id)&&id>0);
+  if(!participantIds.length){setMsg("Tidak ada peserta pada filter aktif untuk diexport.");return}
+  const rangeStart=c(data?.dates?.[0]||fromDate),rangeEnd=c(data?.dates?.at?.(-1)||toDate||data?.today);
+  if(!rangeStart||!rangeEnd){setMsg("Range monitoring belum tersedia.");return}
+
+  setExporting(true);setMsg("");
+  try{
+   const params=new URLSearchParams({
+    from:rangeStart,
+    to:rangeEnd,
+    ids:participantIds.join(","),
+   });
+   const response=await fetch(`/api/wellness/admin/monitoring/export?${params.toString()}`,{
+    cache:"no-store",
+    credentials:"include",
+   });
+   if(!response.ok){
+    const payload=await response.json().catch(()=>({}));
+    throw new Error(payload?.message||`Export gagal (HTTP ${response.status}).`);
+   }
+   const blob=await response.blob();
+   const disposition=response.headers.get("content-disposition")||"";
+   const match=disposition.match(/filename="?([^";]+)"?/i);
+   const filename=match?.[1]||`wellness_admin_monitoring_${rangeStart}_${rangeEnd}.xlsx`;
+   const url=URL.createObjectURL(blob),a=document.createElement("a");
+   a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }catch(error:any){
+   setMsg(error?.message||"Export Monitoring gagal.");
+  }finally{
+   setExporting(false);
+  }
+ }
+
  function exportCurrent(){
   const prefix=`wellness_${scope}_monitoring_${mode==="daily"?"harian":"mingguan"}`;
   const rangeStart=c(data?.dates?.[0]||fromDate||"awal"),rangeEnd=c(data?.dates?.at?.(-1)||toDate||data?.today||"akhir");
 
-  if(scope==="admin"){
-   const headers=["Member","Kode","Perusahaan","Group","Tanggal","Hari","Nutrisi Input","Nutrisi kkal","Workout kkal","Target Workout kkal","Steps","Target Steps","Point Harian","PASS","Status","Alasan","Streak Saat Ini","Streak Terpanjang","PASS Periode","Hari Periode","Avg Nutrisi kkal","Avg Workout kkal","Avg Steps","Point Periode","Avg Point","Fitness Source"];
-   const body=rows.flatMap((x:any)=>(x.days||[]).map((d:any)=>[x.name,x.code,x.company_name,x.group_name,d.date,c(d.label).slice(0,3),d.nutrition_count,d.nutrition_calories,d.workout_calories,d.workout_target_calories,d.steps,x?.target?.steps,d.points,d.success?"PASS":"FAIL",d?.status?.label,d?.status?.reason,x?.streak?.current_streak,x?.streak?.longest_streak,x?.weekly?.success_days,periodDays,x?.weekly?.average_nutrition_calories,x?.weekly?.average_workout_calories,x?.weekly?.average_steps,x?.weekly?.total_points,x?.weekly?.average_points,fitness(x.fitness_source)]));
-   downloadCsv(`wellness_admin_monitoring_range_${rangeStart}_${rangeEnd}.csv`,headers,body);return;
-  }
+  if(scope==="admin"){void exportAdminWorkbook();return}
 
   if(mode==="daily"){
    const headers=["Tanggal","Member","Kode","Perusahaan","Group","Nutrisi Input","Nutrisi kkal","Workout kkal","Target Workout kkal","Steps","Target Steps","Point Harian","Streak Saat Ini","PASS","Fitness Source","Status","Alasan"];
@@ -65,7 +96,7 @@ export default function MemberMonitoringDashboard({scope}:{scope:"coach"|"admin"
   downloadCsv(`${prefix}_${rangeStart}_${rangeEnd}.csv`,headers,body);
  }
  return <main className="min-h-screen bg-[#f4f8fb] pb-10 text-slate-950"><div className="mx-auto max-w-[1700px] px-3 py-4 sm:px-5 lg:px-7">
-  <section className="rounded-[1.7rem] bg-gradient-to-br from-slate-950 via-blue-900 to-teal-600 p-5 text-white shadow-xl"><div className="flex flex-wrap justify-between gap-4"><div><div className="text-[10px] font-black uppercase tracking-widest text-white/60">inHARMONY Wellness · {scope==="coach"?"Coach":"Admin"}</div><h1 className="mt-1 text-2xl font-black sm:text-3xl">Pantau Member Harian & Mingguan</h1><p className="mt-2 text-xs font-bold text-white/70">Mirror source canonical Portal Peserta & Coach — nutrisi, workout, steps, target efektif, dan streak.</p></div><div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap"><a href={back} className="rounded-xl bg-white/10 px-2.5 py-2.5 text-center text-[10px] font-black ring-1 ring-white/20 sm:px-4 sm:text-xs">← Kembali</a><button onClick={()=>void load()} className="rounded-xl bg-white px-2.5 py-2.5 text-[10px] font-black text-slate-950 sm:px-4 sm:text-xs">Refresh</button><button onClick={exportCurrent} disabled={loading||!rows.length} className="rounded-xl bg-amber-300 px-2.5 py-2.5 text-[10px] font-black text-amber-950 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4 sm:text-xs">⬇ Export</button></div></div><div className="mt-5 grid grid-cols-2 gap-2 sm:flex"><button onClick={()=>setMode("daily")} className={`rounded-xl px-3 py-3 text-[10px] font-black sm:px-4 sm:text-xs ${mode==="daily"?"bg-emerald-400 text-emerald-950":"bg-white/10"}`}>📅 Pantau Harian</button><button onClick={()=>setMode("weekly")} className={`rounded-xl px-3 py-3 text-[10px] font-black sm:px-4 sm:text-xs ${mode==="weekly"?"bg-sky-400 text-sky-950":"bg-white/10"}`}>📊 Pantau Mingguan</button></div></section>
+  <section className="rounded-[1.7rem] bg-gradient-to-br from-slate-950 via-blue-900 to-teal-600 p-5 text-white shadow-xl"><div className="flex flex-wrap justify-between gap-4"><div><div className="text-[10px] font-black uppercase tracking-widest text-white/60">inHARMONY Wellness · {scope==="coach"?"Coach":"Admin"}</div><h1 className="mt-1 text-2xl font-black sm:text-3xl">Pantau Member Harian & Mingguan</h1><p className="mt-2 text-xs font-bold text-white/70">Mirror source canonical Portal Peserta & Coach — nutrisi, workout, steps, target efektif, dan streak.</p></div><div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap"><a href={back} className="rounded-xl bg-white/10 px-2.5 py-2.5 text-center text-[10px] font-black ring-1 ring-white/20 sm:px-4 sm:text-xs">← Kembali</a><button onClick={()=>void load()} className="rounded-xl bg-white px-2.5 py-2.5 text-[10px] font-black text-slate-950 sm:px-4 sm:text-xs">Refresh</button><button onClick={exportCurrent} disabled={loading||exporting||!rows.length} className="rounded-xl bg-amber-300 px-2.5 py-2.5 text-[10px] font-black text-amber-950 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4 sm:text-xs">{exporting?"Menyiapkan...":"⬇ Export"}</button></div></div><div className="mt-5 grid grid-cols-2 gap-2 sm:flex"><button onClick={()=>setMode("daily")} className={`rounded-xl px-3 py-3 text-[10px] font-black sm:px-4 sm:text-xs ${mode==="daily"?"bg-emerald-400 text-emerald-950":"bg-white/10"}`}>📅 Pantau Harian</button><button onClick={()=>setMode("weekly")} className={`rounded-xl px-3 py-3 text-[10px] font-black sm:px-4 sm:text-xs ${mode==="weekly"?"bg-sky-400 text-sky-950":"bg-white/10"}`}>📊 Pantau Mingguan</button></div></section>
   {msg?<div className="mt-4 rounded-2xl border border-rose-100 bg-rose-50 p-4 text-sm font-bold text-rose-800">{msg}</div>:null}
   {scope==="admin"?<section className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 shadow-sm"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_1.4fr] lg:items-end"><label><span className="text-[9px] font-black uppercase text-sky-700">Tanggal Mulai</span><input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} className="mt-1.5 w-full rounded-xl border border-sky-200 bg-white px-3 py-2.5 text-xs font-bold"/></label><label><span className="text-[9px] font-black uppercase text-sky-700">Tanggal Akhir</span><input type="date" value={toDate} onChange={e=>setToDate(e.target.value)} className="mt-1.5 w-full rounded-xl border border-sky-200 bg-white px-3 py-2.5 text-xs font-bold"/></label><button type="button" onClick={()=>{if(!fromDate||!toDate){setMsg("Tanggal mulai dan tanggal akhir wajib diisi.");return}if(fromDate>toDate){setMsg("Tanggal mulai tidak boleh setelah tanggal akhir.");return}void load()}} disabled={loading} className="rounded-xl bg-sky-700 px-4 py-2.5 text-xs font-black text-white disabled:opacity-40">Terapkan Range</button><div className="rounded-xl bg-white px-3 py-2.5 text-[10px] font-bold leading-4 text-sky-900 ring-1 ring-sky-100">Data dan Export Admin mengikuti range yang dipilih. Export juga mengikuti filter Perusahaan, Group, dan pencarian aktif.</div></div></section>:null}
   <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4"><label><span className="text-[9px] font-black uppercase text-slate-400">Cari</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Nama / kode / group" className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"/></label>{scope==="admin"?<label><span className="text-[9px] font-black uppercase text-slate-400">Perusahaan</span><select value={company} onChange={e=>{setCompany(e.target.value);setGroup("all")}} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"><option value="all">Semua perusahaan</option>{(data?.companies||[]).map((x:any)=><option key={x.id} value={String(x.id)}>{x.name}</option>)}</select></label>:null}<label><span className="text-[9px] font-black uppercase text-slate-400">{scope==="coach"?"Assigned Group":"Group"}</span><select value={group} onChange={e=>setGroup(e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"><option value="all">{scope==="coach"?"Semua assigned group":"Semua group"}</option>{groups.map((x:any)=><option key={String(x.id)} value={String(x.id)}>{x.name}</option>)}</select></label>{mode==="daily"?<label><span className="text-[9px] font-black uppercase text-slate-400">Tanggal</span><select value={date} onChange={e=>setDate(e.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold">{(data?.dates||[]).map((x:string)=><option key={x} value={x}>{dateLabel(x)}</option>)}</select></label>:null}</div></section>
