@@ -53,25 +53,100 @@ export default function MemberMonitoringDashboard({scope}:{scope:"coach"|"admin"
 
   setExporting(true);setMsg("");
   try{
+   // WELLNESS_ADMIN_MONITORING_EXPORT_CLIENT_ASSEMBLY_V3
+   // Monitoring data is already loaded and filtered in the browser. Do NOT
+   // recompute the full 88 x N-day monitoring matrix in a second server request.
    const params=new URLSearchParams({
     from:rangeStart,
     to:rangeEnd,
     ids:participantIds.join(","),
    });
-   const response=await fetch(`/api/wellness/admin/monitoring/export?${params.toString()}`,{
+   const response=await fetch(`/api/wellness/admin/monitoring/clinical-export?${params.toString()}`,{
     cache:"no-store",
     credentials:"include",
    });
+   const clinicalPayload=await response.json().catch(()=>({}));
    if(!response.ok){
-    const payload=await response.json().catch(()=>({}));
-    throw new Error(payload?.message||`Export gagal (HTTP ${response.status}).`);
+    throw new Error(clinicalPayload?.message||`Export clinical gagal (HTTP ${response.status}).`);
    }
-   const blob=await response.blob();
-   const disposition=response.headers.get("content-disposition")||"";
-   const match=disposition.match(/filename="?([^";]+)"?/i);
-   const filename=match?.[1]||`wellness_admin_monitoring_${rangeStart}_${rangeEnd}.xlsx`;
-   const url=URL.createObjectURL(blob),a=document.createElement("a");
-   a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+
+   const XLSX=await import("xlsx");
+   const workbook=XLSX.utils.book_new();
+   const summaries:any=clinicalPayload?.summaries||{};
+   const historyRows:any[]=Array.isArray(clinicalPayload?.history)?clinicalPayload.history:[];
+
+   const monitorHeaders=[
+    "Member","Kode","Perusahaan","Group","Tanggal","Hari",
+    "Target Kalori Makanan","Nutrisi Input","Nutrisi kkal",
+    "Workout kkal","Target Workout kkal","Steps","Target Steps",
+    "BB Terakhir (kg)","TB (cm)","BMI Terakhir",
+    "Tanggal Cek Terakhir","Visit Label Terakhir",
+    "Point Harian","PASS","Status","Alasan",
+    "Streak Saat Ini","Streak Terpanjang","PASS Periode","Hari Periode",
+    "Avg Nutrisi kkal","Avg Workout kkal","Avg Steps",
+    "Point Periode","Avg Point","Fitness Source"
+   ];
+
+   const monitorRows=rows.flatMap((x:any)=>{
+    const summary=summaries?.[String(x?.id)]||{};
+    return (x.days||[]).map((d:any)=>[
+     x.name,x.code,x.company_name,x.group_name,d.date,c(d.label).slice(0,3),
+     Number(x?.target?.nutrition||0),
+     d.nutrition_count,d.nutrition_calories,
+     d.workout_calories,d.workout_target_calories,d.steps,x?.target?.steps,
+     summary?.weight_kg??"",summary?.height_cm??"",summary?.bmi??"",
+     summary?.checkup_date||"",summary?.visit_label||"",
+     d.points,d.success?"PASS":"FAIL",d?.status?.label,d?.status?.reason,
+     x?.streak?.current_streak,x?.streak?.longest_streak,
+     x?.weekly?.success_days,periodDays,
+     x?.weekly?.average_nutrition_calories,
+     x?.weekly?.average_workout_calories,
+     x?.weekly?.average_steps,
+     x?.weekly?.total_points,x?.weekly?.average_points,fitness(x.fitness_source)
+    ])
+   });
+
+   const monitorSheet=XLSX.utils.aoa_to_sheet([monitorHeaders,...monitorRows]);
+   monitorSheet["!autofilter"]={ref:`A1:AF${Math.max(2,monitorRows.length+1)}`};
+   monitorSheet["!cols"]=monitorHeaders.map((header:string)=>({wch:Math.max(12,Math.min(34,header.length+4))}));
+   XLSX.utils.book_append_sheet(workbook,monitorSheet,"Monitoring");
+
+   const historyHeaders=[
+    "Member","Kode","Perusahaan","Group","Tanggal Pemeriksaan",
+    "Dalam Range Monitoring","Visit Label","Jenis History",
+    "BB (kg)","TB (cm)","BMI","Lingkar Perut (cm)",
+    "Sistolik","Diastolik","Nadi","HbA1c (%)","Gula Darah","Source"
+   ];
+   const historyValues=historyRows.map((item:any)=>[
+    item?.name||"",item?.code||"",item?.company_name||"",item?.group_name||"",
+    item?.checkup_date||"",item?.in_range?"Ya":"Tidak",
+    item?.visit_label||"",item?.history_type||"",
+    item?.weight_kg??"",item?.height_cm??"",item?.bmi??"",item?.waist_cm??"",
+    item?.systolic??"",item?.diastolic??"",item?.pulse??"",
+    item?.hba1c_percent??"",item?.glucose_value??"",item?.source||""
+   ]);
+   const historySheet=XLSX.utils.aoa_to_sheet([historyHeaders,...historyValues]);
+   historySheet["!autofilter"]={ref:`A1:R${Math.max(2,historyValues.length+1)}`};
+   historySheet["!cols"]=historyHeaders.map((header:string)=>({wch:Math.max(12,Math.min(32,header.length+4))}));
+   XLSX.utils.book_append_sheet(workbook,historySheet,"Health History");
+
+   const infoRows=[
+    ["Informasi","Nilai"],
+    ["Tanggal Mulai",rangeStart],
+    ["Tanggal Akhir",rangeEnd],
+    ["Hari Periode",periodDays],
+    ["Peserta sesuai filter",rows.length],
+    ["Monitoring rows",monitorRows.length],
+    ["Health history rows",historyValues.length],
+    ["Clinical source status",clinicalPayload?.sheet_status||""],
+    ["Clinical source note",clinicalPayload?.sheet_message||""],
+    ["Catatan","Monitoring memakai data yang sudah tampil di halaman; clinical history diambil terpisah saat export agar tidak menghitung ulang monitoring."]
+   ];
+   const infoSheet=XLSX.utils.aoa_to_sheet(infoRows);
+   infoSheet["!cols"]=[{wch:34},{wch:110}];
+   XLSX.utils.book_append_sheet(workbook,infoSheet,"Export Info");
+
+   XLSX.writeFile(workbook,`Wellness_Monitoring_${rangeStart}_${rangeEnd}.xlsx`,{compression:true});
   }catch(error:any){
    setMsg(error?.message||"Export Monitoring gagal.");
   }finally{
