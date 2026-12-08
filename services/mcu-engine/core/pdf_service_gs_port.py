@@ -157,6 +157,7 @@ APP_CONFIG: Dict[str, Any] = {
         "ureum": ["FK:Ureum", "FG:Ureum", "Ureum"], "kreatinin": ["FK:Kreatinin", "FG:Creat", "FG:Kreatinin", "Kreatinin", "Creat"], "asamUrat": ["FK:AsamUrat", "FG:AsUr", "Asam Urat", "ASAM URAT"],
         "sgot": ["FH:SGOT", "SGOT"], "sgpt": ["FH:SGPT", "SGPT"], "alfos": ["FH:AlFos"], "biltot": ["FH:BilTot"], "bildir": ["FH:BilDir"], "bilind": ["FH:BilInd"], "ggt": ["FH:GGT"],
         "hbsag": ["HP:HBsAg", "HBsAg"],
+        "goldar": ["HJ:GolDar", "HJ:Golongan Darah", "DL:GolDar", "GolDar", "Golongan Darah"],
         "urWarna": ["UR:Warna", "Warna"], "urJernih": ["UR:Jernih", "Jernih", "Kejernihan"], "urBj": ["UR:BJ", "BJ", "Berat Jenis"],
         "urErit1": ["UR:Erit1", "Erit1"], "urLeko1": ["UR:Leko1", "Leko1"], "urPh": ["UR:PH", "PH", "pH"], "urProt": ["UR:Prot", "Prot", "Protein"], "urGlu": ["UR:Glu", "Glu", "Glukosa"],
         "urKeton": ["UR:KetonUrn", "KetonUrn", "Keton Urine"], "urUrogen": ["UR:Urogen", "Urogen", "Urobilinogen"], "urBil": ["UR:Bil", "Bil", "Bilirubin"], "urUrobil": ["UR:Urobil", "Urobil"], "urNitrit": ["UR:Nitrit", "Nitrit"],
@@ -328,7 +329,11 @@ def _count_abnormal_lab_items(lab_pages: List[List[Dict[str, Any]]], identity: D
             for r in page or []:
                 if r.get("type") != "item":
                     continue
-                if _is_lab_value_abnormal(r.get("value"), r.get("normal"), tmp_data):
+                override = _corporate_lab_row_override(r)
+                if override is not None:
+                    if override:
+                        total += 1
+                elif _is_lab_value_abnormal(r.get("value"), r.get("normal"), tmp_data):
                     total += 1
     except Exception:
         return 0
@@ -584,6 +589,30 @@ def _lab_status_v412(result: Any, normal_text: Any, data: Dict[str, Any]) -> str
         return "Abnormal" if _is_lab_value_abnormal(value, normal, data) else ""
     except Exception:
         return ""
+
+def _corporate_lab_row_override(row: Dict[str, Any]) -> Optional[str]:
+    """Pengecualian terarah untuk baris LAB PDF Corporate saja.
+    None = gunakan classifier existing; "" = tanpa label abnormal.
+    """
+    group = _norm(row.get("group"))
+    label = _norm(row.get("label"))
+    value = _norm(row.get("value"))
+
+    # HBsAg: pencocokan substring lama salah membaca nonreaktif sebagai reaktif.
+    if group == "serologiimunologi" and label == "hbsag":
+        if value in {"nonreaktif", "nonreactive", "tidakreaktif", "negatif", "negative"}:
+            return ""
+        if value in {"reaktif", "reactive", "positif", "positive"}:
+            return "Abnormal"
+
+    # HAID pada kolom Warna urine adalah informasi sampel, bukan otomatis kelainan.
+    if group == "urineanalysis" and label == "warna" and value in {
+        "haid", "sedanghaid", "menstruasi", "sedangmenstruasi"
+    }:
+        return ""
+
+    return None
+
 
 def _pick(row: Dict[str, Any], aliases: List[str]) -> str:
     if not row:
@@ -1747,6 +1776,7 @@ LAB_ROW_SPECS: List[Tuple[str, str, str, str]] = [
     ("Hematology", "Hitung Jenis Lekosit", "Limfosit", "limfosit"),
     ("Hematology", "Hitung Jenis Lekosit", "Monosit", "mono"),
     ("Hematology", "", "LED", "led"),
+    ("Hematology", "Golongan Darah", "GolDar", "goldar"),
     ("Kimia Darah", "Lemak Darah", "Kolesterol", "chol"),
     ("Kimia Darah", "Lemak Darah", "HDL", "hdl"),
     ("Kimia Darah", "Lemak Darah", "LDL", "ldl"),
@@ -2274,7 +2304,8 @@ def _render_lab_page(data: Dict[str, Any], rows: List[Dict[str, str]], page_no: 
             last_s = r.get("subgroup", "")
             body.append(f'<tr class="lab-subgroup-row"><td colspan="5">{_e(last_s)}</td></tr>')
         # CORPORATE_LAB_ABNORMAL_RED_V412
-        abnormal_status = _lab_status_v412(r.get("value"), r.get("normal"), data)
+        override = _corporate_lab_row_override(r)
+        abnormal_status = override if override is not None else _lab_status_v412(r.get("value"), r.get("normal"), data)
         is_abnormal = bool(abnormal_status)
         result_cls = "center lab-result-abnormal" if is_abnormal else "center"
         note_cls = "center lab-result-abnormal" if is_abnormal else "center"
