@@ -204,7 +204,7 @@ function paymentSnapshot(row: Row) {
 function exportValidationRows(rows: Row[], label: string) {
   if (!rows.length) return false;
   const header = [
-    "Status", "No. Antrean Vendor", "Nama Peserta", "NIK Karyawan / BINUSIAN ID",
+    "Status", "No. Antrean Vendor", "Nama Peserta", "NIK Karyawan / BINUSIAN ID", "Nomor HP",
     "Perusahaan", "Session", "Lokasi", "Tanggal Session", "Layanan", "Produk / Lot",
     "Payment Method", "Petugas Validasi", "Waktu Selesai", "Catatan",
     "Harga Dasar (Rp)", "Charge CC (Rp)", "Charge CC (%)", "Total Pembayaran (Rp)",
@@ -224,7 +224,7 @@ function exportValidationRows(rows: Row[], label: string) {
       : "SATU BARIS TRANSAKSI; CEK STATUS PEMBAYARAN";
     return [
       moved.moved ? "PINDAH LOKASI" : clean(row.validation_status || row.queue_status || "PENDING"),
-      clean(row.queue_number), clean(row.patient_name), clean(row.employee_id),
+      clean(row.queue_number), clean(row.patient_name), clean(row.employee_id), clean(row.raw?.phone).replace(/[^0-9+()\s-]/g, ""),
       clean(row.company_name), clean(row.session_name), clean(row.location), dateKey(row.session_date),
       clean(row.validation_service_mode), products || clean(row.product_name), paymentMethodLabelV625(row.payment_method),
       clean(row.validated_by), fmtDate(row.validated_at), clean(row.note),
