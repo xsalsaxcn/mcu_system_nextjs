@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import * as XLSX from "xlsx";
+import { createHash } from "node:crypto";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -211,12 +212,74 @@ async function parseExcel(file:File, ctx:any){
 }
 async function findOrCreateCompany(supabase:any,name:string){ const e=await supabase.from("companies").select("id,name").eq("name",name).maybeSingle(); if(e.data?.id)return e.data; const i=await supabase.from("companies").insert({name}).select("id,name").single(); return i.data||null; }
 async function findOrCreateSource(supabase:any,p:any){ const e=await supabase.from("participant_sources").select("id,name,institution_name,program_type").eq("name",p.name).eq("program_type",p.program_type).maybeSingle(); if(e.data?.id)return e.data; const i=await supabase.from("participant_sources").insert(p).select("id,name,institution_name,program_type").single(); if(i.error)throw new Error(i.error.message); return i.data; }
+// MCU CORPORATE UPLOAD RECOVERY V1 — only invoked for programType === "corporate".
+async function uploadCorporateV1(supabase:any, ctx:any, newFile:File, oldFile:FormDataEntryValue|null) {
+  const parsedNew=await parseExcel(newFile,ctx);
+  const parsedOld=oldFile instanceof File ? await parseExcel(oldFile,ctx) : null;
+  if(!parsedNew.rows.length)return fail("MCU Baru tidak memiliki data peserta. Pastikan ada kolom Nama / No MCU.");
+  const items:any[]=[];
+  const ids=new Set<string>();
+  function importRow(r:any, parsed:any, file:File, role:"new"|"old") {
+    return {dataset_role:role,source_file_name:file.name,sheet_name:parsed.sheetName,row_index:r.rowIndex,header_row_index:parsed.headerRowIndex,field_mapping:parsed.mapping,participant_name:r.name,mcu_id:r.mcu,nik:r.nik,row_data:r.row,analysis_meta:{headers:parsed.headers}};
+  }
+  for (const [i,r] of parsedNew.rows.entries()) {
+    const key=clean(r.mcu).toLowerCase();
+    if(!key || !clean(r.name) || ids.has(key)) return fail("Corporate: identitas peserta kosong/duplikat pada hasil parser. Periksa workbook sebelum upload.",409);
+    ids.add(key);
+    items.push({participant:{name:r.name||`Peserta ${i+1}`,mcu_id:r.mcu,external_id:r.nik||r.mcu,nik:r.nik||null,gender:r.row.JK||null,birth_date:r.row.TGLLAHIR||null,department:r.row.DEPT||r.row.DEPARTEMEN||null},import:importRow(r,parsedNew,newFile,"new")});
+  }
+  if(parsedOld && oldFile instanceof File) for(const r of parsedOld.rows) items.push({participant:null,import:importRow(r,parsedOld,oldFile,"old")});
+  const batchId="ai-mcu-corp-v1-"+createHash("sha256").update(JSON.stringify({companyName:ctx.companyName,databaseName:ctx.databaseName,items})).digest("hex");
+  let source:any=null;
+  let phase="prepare";
+  async function rpc(action:string,args:Record<string,unknown>) {
+    const res=await supabase.rpc("mcu_corp_upload_v1",{p_action:action,p_args:{batch_id:batchId,...args}});
+    if(res.error) {
+      const code=String(res.error.code||"");
+      const message=String(res.error.message||"");
+      const safe=message.startsWith("Corporate:") ? message : code==="57014" ? "Corporate: database statement timeout. Upload ulang file yang sama untuk melanjutkan staging." : code==="PGRST202" ? "Corporate: RPC recovery belum terpasang. Hubungi admin." : "Corporate: database operation failed. Upload dihentikan; hubungi admin dengan kode error.";
+      throw Object.assign(new Error(safe),{dbCode:code});
+    }
+    if(!res.data || typeof res.data!=="object") throw new Error("Corporate: respons database tidak valid.");
+    return res.data;
+  }
+  try {
+    const expectedOld=parsedOld?.rows.length||0;
+    const prep=await rpc("prepare",{company_name:ctx.companyName,database_name:ctx.databaseName,expected_new:parsedNew.rows.length,expected_old:expectedOld});
+    source=prep.source;
+    if(!source?.id || source.program_type!=="corporate" || source.name!==ctx.databaseName || source.institution_name!==ctx.companyName) throw new Error("Corporate: source validation failed.");
+    if(prep.complete!==true) {
+      phase="stage";
+      const done=new Set<number>(Array.isArray(prep.ordinals)?prep.ordinals:[]);
+      let chunk:any[]=[]; let bytes=0;
+      async function flush(){ if(!chunk.length)return; await rpc("stage",{source_id:source.id,items:chunk}); chunk=[];bytes=0; }
+      for(let ordinal=0;ordinal<items.length;ordinal++) {
+        if(done.has(ordinal))continue;
+        const item={ordinal,payload:items[ordinal]};
+        const size=Buffer.byteLength(JSON.stringify(item),"utf8");
+        if(chunk.length && (chunk.length>=15 || bytes+size>256*1024)) await flush();
+        chunk.push(item);bytes+=size;
+      }
+      await flush();
+      phase="publish";
+      const pub=await rpc("publish",{source_id:source.id});
+      if(pub.complete!==true)throw new Error("Corporate: publish belum terverifikasi.");
+    }
+    return NextResponse.json({ok:true,message:"Upload MCU lama/baru berhasil. Data siap dianalisis seperti workbook Perbandingan.",source,uploadBatchId:batchId,newRows:parsedNew.rows.length,oldRows:expectedOld,totalParticipants:parsedNew.rows.length,headerInfo:{new:{sheetName:parsedNew.sheetName,headerRowIndex:parsedNew.headerRowIndex,mapped:Object.keys(parsedNew.mapping).length},old:parsedOld?{sheetName:parsedOld.sheetName,headerRowIndex:parsedOld.headerRowIndex,mapped:Object.keys(parsedOld.mapping).length}:null}});
+  } catch(error:any) {
+    const safe=String(error?.message||"").startsWith("Corporate:")?error.message:"Corporate: upload terhenti. Gunakan kembali file yang sama; jangan hapus peserta existing.";
+    return fail(safe,error?.dbCode==="P0001"?409:500,{phase,sourceId:source?.id||null,code:error?.dbCode||"CORPORATE_UPLOAD_V1",hint:"Jangan upload file berbeda ke database yang sama. Jika timeout saat staging/publish, ulangi file yang sama setelah request sebelumnya selesai."});
+  }
+}
+
 export async function POST(req: NextRequest){
   try{
     const user=getSessionUser(req); if(!user)return fail("Unauthorized",401);
     const form=await req.formData(); const programType=clean(form.get("programType"))||"corporate"; const companyName=clean(form.get("companyName")); const databaseName=clean(form.get("databaseName")); const oldFile=form.get("oldFile"); const newFile=form.get("newFile");
     if(!companyName)return fail("Nama perusahaan / instansi wajib diisi."); if(!databaseName)return fail("Nama database wajib diisi."); if(!(newFile instanceof File))return fail("Upload MCU Baru wajib diisi.");
-    const supabase=getSupabaseAdmin(); const company=await findOrCreateCompany(supabase,companyName); const source=await findOrCreateSource(supabase,{name:databaseName,institution_name:companyName,program_type:programType}); const batchId=`ai-mcu-${Date.now()}`; const ctx={companyName,databaseName,programType};
+    const supabase=getSupabaseAdmin();
+    if(programType === "corporate") return await uploadCorporateV1(supabase,{companyName,databaseName,programType},newFile,oldFile);
+    const company=await findOrCreateCompany(supabase,companyName); const source=await findOrCreateSource(supabase,{name:databaseName,institution_name:companyName,program_type:programType}); const batchId=`ai-mcu-${Date.now()}`; const ctx={companyName,databaseName,programType};
     const parsedNew=await parseExcel(newFile,ctx); const parsedOld=oldFile instanceof File ? await parseExcel(oldFile,ctx) : null; if(!parsedNew.rows.length)return fail("MCU Baru tidak memiliki data peserta. Pastikan ada kolom Nama / No MCU.");
     const participants=parsedNew.rows.map((r:any,i:number)=>({source_id:source.id,company_id:company?.id||null,program_type:programType,name:r.name||`Peserta ${i+1}`,mcu_id:r.mcu,external_id:r.nik||r.mcu,nik:r.nik||null,gender:r.row.JK||null,birth_date:r.row.TGLLAHIR||null,department:r.row.DEPT||r.row.DEPARTEMEN||null}));
     const insP=await supabase.from("participants").insert(participants).select("id,name,mcu_id,nik,external_id"); if(insP.error)return fail(insP.error.message,500);
