@@ -196,7 +196,7 @@ async function fetchParticipants(supabase: any, sourceId: number, ids: number[])
 async function fetchImportRows(supabase: any, ids: number[]) {
   const { data, error } = await supabase
     .from("ai_mcu_import_rows")
-    .select("id,participant_id,row_data,participant_name,mcu_id,nik,company_name,database_name")
+    .select("id,participant_id,row_data,participant_name,mcu_id,nik,company_name,database_name,source_id,dataset_role,upload_batch_id")
     .in("participant_id", ids)
     .order("id", { ascending: true });
   if (error) throw new Error(error.message);
@@ -535,9 +535,39 @@ rows.push(summary);
     if (!config) continue;
     const support: Record<string, unknown> = { ...identity, _SheetName: config.sheetName, PDF_SECTION_SELECTION: sectionList };
     if (sections.has(code)) {
-      const parsedSupport = parseSupportExamination(selectedRaw, code);
-      support[config.resultField] = parsedSupport.result;
-      support[config.conclusionField] = parsedSupport.conclusion;
+      // CORPORATE_RO_PROVENANCE_V8: legacy flattened generic conclusion is valid
+      // only for the exact audited Asiacross import batch, not other workbooks.
+      if (code === "XRAY_THORAX" && Number(p.source_id) === 63) {
+        if (Number(imported?.source_id) !== 63 || imported?.dataset_role !== "new" ||
+            imported?.upload_batch_id !== "ai-mcu-corp-v1-a3587fcc12864901deae14c753c3184831c357dec579c83b6f7406e323256172" || Number(imported?.participant_id) !== Number(p.id)) {
+          throw new Error("Corporate RO: batch or participant provenance differs; review source.");
+        }
+        const sameId = (a: unknown, b: unknown) => {
+          const id = (v: unknown) => cleanCellValue(v).replace(/^0+(?=\d)/, "").toLowerCase();
+          return Boolean(id(a)) && id(a) === id(b);
+        };
+        if (!sameId(raw.NIK, imported.nik) || !sameId(raw.NOMCU, imported.mcu_id) ||
+            normalizeIdentityKey(raw.NAMA) !== normalizeIdentityKey(imported.participant_name) ||
+            !normalizeIdentityKey(raw.NAMA)) {
+          throw new Error("Corporate RO: import identity mismatch.");
+        }
+        const normalized = (v: unknown) => cleanCellValue(v).replace(/_?x000d_?/gi, "\n").replace(/\s+/g, " ").trim();
+        const result = cleanCellValue(raw["RO:Hasil"]);
+        const conclusion = cleanCellValue(raw.Kesimpulan);
+        if (!result || !conclusion || normalized(result) !== normalized(raw.Hasil) ||
+            normalized(conclusion) !== normalized(raw["KESIMPULAN__2"]) ||
+            /gdrive:\/\/|https?:\/\//i.test(result + "\n" + conclusion)) {
+          throw new Error("Corporate RO: verified legacy clinical aliases missing or conflicting.");
+        }
+        // Selection of the Thorax clinical section means its two source fields are included.
+        // Do not use any other generic header, numeric suffix or summary fallback.
+        support[config.resultField] = result;
+        support[config.conclusionField] = conclusion;
+      } else {
+        const parsedSupport = parseSupportExamination(selectedRaw, code);
+        support[config.resultField] = parsedSupport.result;
+        support[config.conclusionField] = parsedSupport.conclusion;
+      }
     }
     if (sections.has(imageCode)) support[config.imageField] = pick(raw[config.imageField]);
     const signatoryKey = code === "XRAY_THORAX" ? "radiology" : code.toLowerCase().replace("spirometry", "spirometry").replace("audiometry", "audiometry");
