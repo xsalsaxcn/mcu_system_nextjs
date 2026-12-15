@@ -1,3 +1,4 @@
+import { verifiedCorporateRo } from "@/lib/server/corporateRoVerified";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
 
   let participantQuery = supabase
     .from("participants")
-    .select("id,name,mcu_id,external_id,barcode_value")
+    .select("id,name,mcu_id,external_id,barcode_value,nik,source_id")
     .eq("source_id", sourceId)
     .eq("program_type", "corporate")
     .limit(2000);
@@ -59,17 +60,19 @@ export async function POST(req: NextRequest) {
 
   const importRes = await supabase
     .from("ai_mcu_import_rows")
-    .select("id,participant_id,row_data")
+    .select("id,participant_id,row_data,source_id,dataset_role,upload_batch_id,nik,mcu_id,participant_name")
     .in("participant_id", participantIds)
     .order("id", { ascending: true });
 
   if (importRes.error) return fail(importRes.error.message, 500);
 
   const rowMap = new Map<number, Record<string, unknown>>();
+  const importMap = new Map<number, any>();
   for (const item of importRes.data || []) {
     const id = Number(item.participant_id);
     if (!rowMap.has(id) && item.row_data && typeof item.row_data === "object") {
       rowMap.set(id, item.row_data as Record<string, unknown>);
+      importMap.set(id, item);
     }
   }
 
@@ -89,7 +92,14 @@ export async function POST(req: NextRequest) {
 
     if (sectionHasImage(row, "PROFILE_PHOTO")) sectionCounts.PROFILE_PHOTO += 1;
     for (const code of ["XRAY_THORAX", "EKG", "TREADMILL", "SPIROMETRY", "AUDIOMETRY", "USG"]) {
-      if (sectionHasText(row, code)) sectionCounts[code] += 1;
+      if (code === "XRAY_THORAX") {
+        try {
+          const verified = verifiedCorporateRo(participant, importMap.get(Number(participant.id)), row);
+          if (verified ? Boolean(verified.result || verified.conclusion) : sectionHasText(row, code)) sectionCounts[code] += 1;
+        } catch {
+          return fail("Corporate RO: data sumber tidak sesuai batch terverifikasi. Periksa data sebelum generate.", 409);
+        }
+      } else if (sectionHasText(row, code)) sectionCounts[code] += 1;
     }
     for (const code of ["XRAY_THORAX_IMAGE", "EKG_IMAGE", "TREADMILL_IMAGE", "SPIROMETRY_IMAGE", "AUDIOMETRY_IMAGE", "USG_IMAGE"]) {
       if (sectionHasImage(row, code)) sectionCounts[code] += 1;
