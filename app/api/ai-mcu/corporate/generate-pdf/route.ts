@@ -377,9 +377,20 @@ function identityRow(p: any, imported: any, maps: any) {
   const department = pick(row.DEPARTEMEN, row.DEPT, row.Department, row.Departemen, p.department, p.division, p.unit);
   const bagian = pick(row.BAGIAN, row.Bagian, row["Dept/Bagian"], row.Unit, p.bagian, p.section, p.unit);
   const jabatan = pick(row.JABATAN, row.Jabatan, row.Position, row["Job Title"], p.jabatan, p.position);
-  // Sumber database/perusahaan diprioritaskan. Pada beberapa workbook, auto-mapping
-  // lama pernah salah mengisi "Nama PT" dengan nama peserta.
-  const company = pick(imported?.company_name, companyName, source.institution_name, source.name, p.company_name, row.PERUSAHAAN, row.Perusahaan, row.Company, row["Nama PT"]);
+  // CORPORATE_COMPANY_FROM_EXCEL_V1: perusahaan peserta berbeda dari grup database.
+  // Pertahankan guard lama: nama peserta tidak boleh dianggap perusahaan.
+  const companyCandidate = (value: unknown) => {
+    if (typeof value !== "string") return "";
+    const text = cleanCellValue(value);
+    const key = normalizeIdentityKey(text);
+    return key && key !== normalizeIdentityKey(name) && !["none", "null", "undefined", "nan"].includes(key) ? text : "";
+  };
+  const explicitCompany = companyCandidate(row["Nama Perusahaan"]);
+  const company = pick(
+    explicitCompany,
+    ...[row.PERUSAHAAN, row.Perusahaan, row.Company, row["Nama PT"], row["Company Name"]].map(companyCandidate),
+    imported?.company_name, companyName, source.institution_name, source.name, p.company_name
+  );
 
   return {
     "Nama PT": company,
