@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import DriveRelinkPanel from "./DriveRelinkPanel";
 import {
   CORPORATE_ASSET_TYPES,
   CORPORATE_SIGNATORY_FIELDS,
@@ -66,6 +67,7 @@ export default function CorporateGeneratePage() {
   const [setupLoading, setSetupLoading] = useState(false);
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupSavedAt, setSetupSavedAt] = useState("");
+  const [relinkBusy, setRelinkBusy] = useState(false);
   const [assetType, setAssetType] = useState("PROFILE_PHOTO");
   const [assetFiles, setAssetFiles] = useState<File[]>([]);
   const [assetMappings, setAssetMappings] = useState<AssetMapping[]>([]);
@@ -580,7 +582,7 @@ export default function CorporateGeneratePage() {
             <div className="rounded-2xl border bg-slate-50 p-5">
               <h2 className="text-lg font-bold">1. Pilih Database MCU Corporate</h2>
               <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto]">
-                <select value={sourceId} onChange={(e) => setSourceId(e.target.value)} className="rounded-xl border bg-white px-4 py-3 text-sm">
+                <select value={sourceId} disabled={relinkBusy} onChange={(e) => setSourceId(e.target.value)} className="rounded-xl border bg-white px-4 py-3 text-sm">
                   <option value="">Pilih database Corporate</option>
                   {sources.map((item) => <option key={item.id} value={item.id}>{item.name}{item.institution_name ? ` · ${item.institution_name}` : ""}</option>)}
                 </select>
@@ -678,9 +680,9 @@ export default function CorporateGeneratePage() {
                   <select value={assetType} onChange={(e) => { setAssetType(e.target.value); setAssetFiles([]); setAssetMappings([]); setUploadResults([]); }} className="mt-2 w-full rounded-xl border px-4 py-3 text-sm font-normal">{CORPORATE_ASSET_TYPES.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select>
                 </label>
                 <label className="text-sm font-bold text-slate-700">Pilih file untuk {CORPORATE_ASSET_TYPES.find((item) => item.code === assetType)?.label || "dokumen"}
-                  <input key={`${assetType}-${assetFiles.length}`} type="file" multiple accept={assetType === "PROFILE_PHOTO" ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,application/pdf"} onChange={(e) => inspectAssetFiles(Array.from(e.target.files || []))} className="mt-2 w-full rounded-xl border bg-white px-4 py-3 text-sm font-normal"/>
+                  <input key={`${assetType}-${assetFiles.length}`} type="file" multiple disabled={relinkBusy} accept={assetType === "PROFILE_PHOTO" ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,application/pdf"} onChange={(e) => inspectAssetFiles(Array.from(e.target.files || []))} className="mt-2 w-full rounded-xl border bg-white px-4 py-3 text-sm font-normal"/>
                 </label>
-                <button onClick={uploadAssets} disabled={!sourceId || !assetFiles.length || mappingLoading || uploading || !assetMappings.some((item) => item.participant)} className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{mappingLoading ? `Scanning ${mappingProgress}%` : uploading ? `Uploading ${uploadProgress}%` : `Upload Files (${assetMappings.filter((item) => item.participant).length})`}</button>
+                <button onClick={uploadAssets} disabled={relinkBusy || !sourceId || !assetFiles.length || mappingLoading || uploading || !assetMappings.some((item) => item.participant)} className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{mappingLoading ? `Scanning ${mappingProgress}%` : uploading ? `Uploading ${uploadProgress}%` : `Upload Files (${assetMappings.filter((item) => item.participant).length})`}</button>
               </div>
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><b>Format:</b> Foto Profile tetap JPG/PNG/WEBP. Lampiran Rontgen, EKG, Treadmill, Spirogram, Audiogram, dan USG menerima JPG/PNG/WEBP/PDF. Nama file format <code>NOMCU-NAMA</code> tetap menjadi jalur tercepat. Untuk PDF dengan nama file tidak standar, sistem membaca isi PDF dan melakukan auto-mapping. Mapping ambigu tidak di-upload sampai peserta dipilih manual. <b>File biner tetap hanya disimpan di Google Drive.</b></div>
               {assetMappings.length ? <div className="mt-4 max-h-80 overflow-auto rounded-xl border">
@@ -694,6 +696,8 @@ export default function CorporateGeneratePage() {
               </div> : null}
               {uploadResults.length ? <div className="mt-4 max-h-72 overflow-auto rounded-xl border"><div className="grid grid-cols-[1.2fr_1fr_0.7fr] bg-slate-100 px-3 py-2 text-xs font-black"><div>File</div><div>Peserta</div><div>Status</div></div>{uploadResults.map((item, index) => <div key={`${item.fileName}-${index}`} className="grid grid-cols-[1.2fr_1fr_0.7fr] border-t px-3 py-2 text-xs"><div className="break-all">{item.fileName || "-"}<div className="text-slate-500">{item.message}</div></div><div>{item.participant ? <><div>{`${item.participant.mcuId} · ${item.participant.name}`}</div>{item.folderPath ? <div className="mt-1 text-[11px] text-slate-500">Drive: {item.folderPath}</div> : null}{item.driveUrl ? <a href={item.driveUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex font-bold text-blue-700 underline">Buka di Google Drive</a> : null}</> : "Tidak dipasang"}</div><div className={item.ok ? "font-bold text-emerald-700" : "font-bold text-red-700"}>{item.ok ? "Tersimpan di Drive" : "Ditolak"}</div></div>)}</div> : null}
             </div>
+
+            <DriveRelinkPanel key={sourceId} sourceId={sourceId} busy={loading || uploading || mappingLoading} onBusy={setRelinkBusy} onLinked={async () => { await loadOptions(); }} />
 
             <div className="rounded-2xl border bg-slate-50 p-5">
               <h2 className="text-lg font-bold">6. Generate PDF dari Halaman Terpilih</h2>
@@ -711,7 +715,7 @@ export default function CorporateGeneratePage() {
                   <span className="mt-2 block text-xs font-normal text-slate-500">Isi dengan URL folder Google Drive tempat hasil PDF Corporate akan di-upload.</span>
                 </label>
               ) : null}
-              <button onClick={generatePdf} disabled={loading || !selectedIds.size || !sections.length || !selectedSections.size} className="mt-4 w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{loading ? "Generating PDF..." : `Generate PDF Halaman Terpilih (${selectedIds.size} peserta)`}</button>
+              <button onClick={generatePdf} disabled={relinkBusy || loading || !selectedIds.size || !sections.length || !selectedSections.size} className="mt-4 w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{loading ? "Generating PDF..." : `Generate PDF Halaman Terpilih (${selectedIds.size} peserta)`}</button>
             </div>
           </section>
 
