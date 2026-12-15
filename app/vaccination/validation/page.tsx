@@ -211,27 +211,48 @@ function exportValidationRows(rows: Row[], label: string) {
     "Status Pembayaran", "Sumber Nominal", "Lokasi Asal", "Lokasi Tujuan", "ID Registrasi Tujuan",
     "Perhitungan Nominal", "ID Registrasi", "Kunci Layanan",
   ];
-  const body = rows.map((row) => {
-    const products = (row.products || [])
-      .map((item) => `${clean(item.vaccine_name) || "Vaksin"} / Lot ${clean(item.lot_number) || "-"} / Dosis ${Number(item.dose_number || 1)} / ${itemStatusLabel(item)}`)
-      .join(" | ");
+  // V6361: satu baris Excel/CSV untuk satu item produk; identitas peserta diulang per item.
+  // Semua export (semua/menunggu/selesai) memakai fungsi ini.
+  const body = rows.flatMap((row) => {
+    const allItems = Array.isArray(row.products) ? row.products : [];
+    const items: Array<ProductDetail | null> = allItems.length ? allItems : [null];
     const moved = moveInfo(row);
     const money = paymentSnapshot(row);
     const isMovedSource = moved.moved && Boolean(moved.targetRegistration);
-    const costFlag = money.total === null ? "NOMINAL TIDAK TERSEDIA / BUKAN BAZAR"
-      : isMovedSource ? "JANGAN JUMLAHKAN - PINDAH KE REGISTRASI TUJUAN"
-      : moved.moved ? "PINDAH KE KLINIK - CEK PEMBAYARAN"
-      : "SATU BARIS TRANSAKSI; CEK STATUS PEMBAYARAN";
-    return [
-      moved.moved ? "PINDAH LOKASI" : clean(row.validation_status || row.queue_status || "PENDING"),
-      clean(row.queue_number), clean(row.patient_name), clean(row.employee_id), clean(row.raw?.phone).replace(/[^0-9+()\s-]/g, ""),
-      clean(row.company_name), clean(row.session_name), clean(row.location), dateKey(row.session_date),
-      clean(row.validation_service_mode), products || clean(row.product_name), paymentMethodLabelV625(row.payment_method),
-      clean(row.validated_by), fmtDate(row.validated_at), clean(row.note),
-      exportMoney(money.base), exportMoney(money.charge), money.rate === null ? "" : exportMoney(money.rate), exportMoney(money.total),
-      money.evidence, money.source, moved.source, moved.target, moved.targetRegistration,
-      costFlag, String(row.id), rowStateKey(row),
-    ].map(csvCell).join(",");
+    return items.map((item, itemIndex) => {
+      const serviceMode = clean(item?.service_mode || row.validation_service_mode);
+      const productLabel = item
+        ? `${clean(item.vaccine_name) || "Vaksin"} / Lot ${clean(item.lot_number) || "-"} / Dosis ${Number(item.dose_number || 1)} / ${itemStatusLabel(item)}`
+        : clean(row.product_name);
+      const isBazarItem = Boolean(item) && clean(row.validation_service_mode).toUpperCase() === "BAZAR"
+        && serviceMode.toUpperCase() === "BAZAR";
+      // Snapshot nominal item, bukan total registrasi yang digandakan ke setiap produk.
+      // Nilai kosong tetap kosong; jangan mengasumsikan nol untuk snapshot yang hilang.
+      const perItemBase = isBazarItem ? snapshotNumber(item?.price) : items.length === 1 ? money.base : null;
+      const perItemCharge = isBazarItem ? snapshotNumber(item?.payment_surcharge_amount) : items.length === 1 ? money.charge : null;
+      const perItemTotal = isBazarItem ? snapshotNumber(item?.payment_total) : items.length === 1 ? money.total : null;
+      const perItemRate = isBazarItem ? snapshotNumber(item?.payment_surcharge_percent) : items.length === 1 ? money.rate : null;
+      const snapshotSource = isBazarItem
+        ? (perItemBase === null || perItemCharge === null || perItemTotal === null
+          ? "SNAPSHOT ITEM TIDAK LENGKAP" : "SNAPSHOT ITEM PER PRODUK")
+        : items.length === 1 ? money.source : "";
+      const costFlag = perItemTotal === null ? "NOMINAL TIDAK TERSEDIA / BUKAN BAZAR"
+        : isMovedSource ? "JANGAN JUMLAHKAN - PINDAH KE REGISTRASI TUJUAN"
+        : moved.moved ? "PINDAH KE KLINIK - CEK PEMBAYARAN"
+        : "NOMINAL PER ITEM; CEK STATUS PEMBAYARAN";
+      const key = item ? `${rowStateKey(row)}:ITEM:${Number(item.item_id || 0) || itemIndex + 1}` : rowStateKey(row);
+      return [
+        moved.moved ? "PINDAH LOKASI" : clean(row.validation_status || row.queue_status || "PENDING"),
+        clean(row.queue_number), clean(row.patient_name), clean(row.employee_id),
+        clean(row.raw?.phone).replace(/[^0-9+()\s-]/g, ""),
+        clean(row.company_name), clean(row.session_name), clean(row.location), dateKey(row.session_date),
+        serviceMode, productLabel, paymentMethodLabelV625(item?.payment_method || row.payment_method),
+        clean(row.validated_by), fmtDate(row.validated_at), clean(row.note),
+        exportMoney(perItemBase), exportMoney(perItemCharge), perItemRate === null ? "" : exportMoney(perItemRate), exportMoney(perItemTotal),
+        money.evidence, snapshotSource, moved.source, moved.target, moved.targetRegistration,
+        costFlag, String(row.id), key,
+      ].map(csvCell).join(",");
+    });
   });
   const csv = `\uFEFF${[header.map(csvCell).join(","), ...body].join("\r\n")}`;
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
