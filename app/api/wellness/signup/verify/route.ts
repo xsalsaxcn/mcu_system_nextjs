@@ -1,6 +1,7 @@
 // WELLNESS_COMPANY_ISOLATION_V126C_FINAL
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getRegistrationPolicy } from "@/lib/wellness/domainRegistration";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { setSessionCookie } from "@/lib/server/session";
 import { fail } from "@/lib/server/response";
@@ -61,14 +62,19 @@ export async function POST(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+    const policy = await getRegistrationPolicy(supabase, companyId);
+    if (policy.mode !== "import_only") return fail("Gunakan pendaftaran email perusahaan atau Login jika sudah terdaftar.", 403);
+
     const { data: participant, error: participantError } = await supabase
       .from("wellness_participants")
-      .select("id,code,name,email,phone,user_id,is_active")
+      .select("id,code,name,email,phone,user_id,is_active,wellness_self_registered")
       .eq("code", employeeNo)
       .eq("wellness_company_id", companyId)
       .maybeSingle();
     if (participantError) throw participantError;
     if (!participant) return fail("No karyawan tidak ditemukan.", 404);
+
+    if (participant.wellness_self_registered === true) return fail("Akun sudah aktif. Gunakan Login.", 403);
 
     const storedEmail = clean(participant.email).toLowerCase();
     const storedPhone = normalizePhone(participant.phone);

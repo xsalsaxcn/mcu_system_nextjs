@@ -3,6 +3,7 @@
 // WELLNESS_PARTICIPANT_VERIFY_SESSION_GUARD_V79F
 
 import { NextRequest, NextResponse } from "next/server";
+import { verifyDomainOtp } from "@/lib/wellness/domainRegistration";
 import { fail } from "@/lib/server/response";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { clean, hashOtp, hashSecret, makePortalToken, normalizePhone, setPortalCookie } from "@/lib/wellness/portalAuth";
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
     const supabase = getSupabaseAdmin();
     const { data: participant, error: participantError } = await supabase
       .from("wellness_participants")
-      .select("id,code,name,email,phone,is_active")
+      .select("id,code,name,email,phone,is_active,wellness_self_registered")
       .eq("code", code)
       .eq("wellness_company_id", companyId)
       .maybeSingle();
@@ -55,6 +56,11 @@ export async function POST(req: NextRequest) {
     if (storedEmail && email && storedEmail !== email) return fail("Email tidak sesuai.", 400);
     if (storedPhone && phone && storedPhone !== phone) return fail("No HP tidak sesuai.", 400);
 
+    if (participant.wellness_self_registered === true) {
+      if (participant.is_active === 0 || participant.is_active === false || !email || email !== storedEmail) return fail("Data login tidak sesuai.", 403);
+      const result = await verifyDomainOtp(supabase, { companyId, purpose: "login", email, code, otp });
+      if (!result?.ok || String(result.participant_id) !== String(participant.id)) return fail(result?.message || "OTP tidak valid.", 400);
+    } else {
     const { data: otpRow, error: otpError } = await supabase
       .from("wellness_signup_otps")
       .select("id,otp_hash,expires_at,used_at,attempts")
@@ -77,6 +83,8 @@ export async function POST(req: NextRequest) {
     }
 
     await supabase.from("wellness_signup_otps").update({ used_at: new Date().toISOString() }).eq("id", otpRow.id);
+
+    }
 
     const token = makePortalToken();
     const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString();

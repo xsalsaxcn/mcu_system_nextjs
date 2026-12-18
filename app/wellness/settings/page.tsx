@@ -46,6 +46,8 @@ export default function WellnessSettingsPage() {
 function WellnessSettings() {
   const [companies, setCompanies] = useState<any[]>([]);
   const [groupUnits, setGroupUnits] = useState<any[]>([]);
+  const [registrationPolicies, setRegistrationPolicies] = useState<any[]>([]);
+  const [registrationReady, setRegistrationReady] = useState(false);
   const [coaches, setCoaches] = useState<any[]>([]);
   const [programParameters, setProgramParameters] = useState<any[]>([]);
   const [miniMcuParameters, setMiniMcuParameters] = useState<any[]>([]);
@@ -77,6 +79,8 @@ function WellnessSettings() {
       }
       setCompanies(json.companies || []);
       setGroupUnits(json.groupUnits || []);
+      setRegistrationPolicies(json.registrationPolicies || []);
+      setRegistrationReady(Boolean(json.registrationReady));
       setCoaches(json.coaches || []);
       setCanManageCoachAccounts(Boolean(json.canManageCoachAccounts));
       setCoachScopeReady(Boolean(json.coachScopeReady));
@@ -115,6 +119,9 @@ function WellnessSettings() {
     const savedByKey = new Map(saved.filter((item) => String(item.company_id) === String(selectedCompanyId)).map((item) => [item.parameter_key, item]));
     return defaults.map((item) => ({ ...item, ...(savedByKey.get(item.parameter_key) || {}) }));
   }
+
+  const registrationPolicy = registrationPolicies.find((item) => String(item.company_id) === selectedCompanyId);
+  const openRegistration = registrationReady && registrationPolicy?.mode === "open_domain";
 
   const mainParams = mergedParameters(defaultMain, programParameters);
   const miniParams = mergedParameters(defaultMini, miniMcuParameters);
@@ -262,9 +269,10 @@ function WellnessSettings() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <div className="text-3xl font-black">Setting Parameter Wellness</div>
-              <div className="mt-2 max-w-3xl text-sm font-medium text-rose-50">Atur Main Entity, Kelompok, Group, Coach, form harian, dan parameter Mini MCU sebelum import peserta.</div>
+              <div className="mt-2 max-w-3xl text-sm font-medium text-rose-50">Atur Main Entity, Kelompok, Group, Coach, metode pendaftaran, form harian, dan parameter Mini MCU.</div>
             </div>
-            <a href={selectedCompanyId ? `/wellness/import?company_id=${encodeURIComponent(selectedCompanyId)}` : "/wellness/import"} className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Lanjut Import Peserta</a>
+            {openRegistration ? <a href={`/wellness/signup?company_id=${encodeURIComponent(selectedCompanyId)}`} target="_blank" rel="noopener noreferrer" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Buka Link Pendaftaran</a> :
+              <a href={selectedCompanyId ? `/wellness/import?company_id=${encodeURIComponent(selectedCompanyId)}` : "/wellness/import"} className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Lanjut Import Peserta</a>}
           </div>
         </div>
       </section>
@@ -342,6 +350,13 @@ function WellnessSettings() {
         </div>
 
         <div className="space-y-5">
+          {selectedCompanyId ? <RegistrationPolicyCard
+            key={selectedCompanyId + JSON.stringify(registrationPolicy || null)}
+            companyId={selectedCompanyId} companyName={selectedCompany?.name || ""}
+            policy={registrationPolicy} ready={registrationReady} editable={canManageCoachAccounts}
+            loading={loading} kelompokList={kelompokList} childGroupList={childGroupList}
+            save={async (payload: any) => { await post({ action: "save_registration_policy", companyId: selectedCompanyId, ...payload }, "Metode pendaftaran berhasil disimpan."); }}
+          /> : null}
           <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
@@ -408,5 +423,67 @@ function WellnessSettings() {
         </div>
       </section>
     </div>
+  );
+}
+
+
+function RegistrationPolicyCard({ companyId, companyName, policy, ready, editable, loading, kelompokList, childGroupList, save }: {
+  companyId: string; companyName: string; policy: any; ready: boolean; editable: boolean; loading: boolean;
+  kelompokList: any[]; childGroupList: any[]; save: (payload: any) => Promise<void>;
+}) {
+  const [mode, setMode] = useState(policy?.mode === "open_domain" ? "open_domain" : "import_only");
+  const [domains, setDomains] = useState<string>((policy?.domains || []).join(", "));
+  const [kelompokId, setKelompokId] = useState<string>(String(policy?.kelompok_id || ""));
+  const [groupUnitId, setGroupUnitId] = useState<string>(String(policy?.group_unit_id || ""));
+  const disabled = loading || !editable || !ready;
+  const savedOpen = ready && policy?.mode === "open_domain";
+  const signupPath = `/wellness/signup?company_id=${encodeURIComponent(companyId)}`;
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="text-xl font-black text-slate-900">Metode Pendaftaran Peserta</div>
+      <p className="mt-1 text-sm font-semibold text-slate-500">{companyName}</p>
+      {!ready ? <p className="mt-3 text-sm font-bold text-amber-700">Setting pendaftaran belum siap. Hubungi Administrator.</p> : <>
+        <p className="mt-3 text-xs font-bold text-teal-800">Status tersimpan: {savedOpen ? "Pendaftaran terbuka (domain email)" : "Peserta ditentukan / import"}</p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <label className={`rounded-2xl border p-4 cursor-pointer ${mode === "open_domain" ? "border-teal-500 bg-teal-50" : "border-slate-200"}`}>
+            <input type="radio" name="registrationMode" checked={mode === "open_domain"} disabled={disabled} onChange={() => setMode("open_domain")} />
+            <span className="ml-2 text-sm font-black">Siapa saja boleh daftar</span>
+            <p className="mt-2 text-xs text-slate-600">Wajib email domain perusahaan dan verifikasi OTP. Tidak perlu import peserta terlebih dahulu.</p>
+          </label>
+          <label className={`rounded-2xl border p-4 cursor-pointer ${mode === "import_only" ? "border-teal-500 bg-teal-50" : "border-slate-200"}`}>
+            <input type="radio" name="registrationMode" checked={mode === "import_only"} disabled={disabled} onChange={() => setMode("import_only")} />
+            <span className="ml-2 text-sm font-black">Peserta ditentukan</span>
+            <p className="mt-2 text-xs text-slate-600">Admin import daftar peserta. Aktivasi menggunakan kode karyawan yang sudah terdaftar.</p>
+          </label>
+        </div>
+        {mode === "open_domain" ? <div className="mt-4 space-y-3">
+          <label className="block text-xs font-black text-slate-700">Domain email perusahaan
+            <input value={domains} disabled={disabled} onChange={(e) => setDomains(e.target.value)} placeholder="perusahaan.co.id, perusahaan.com" maxLength={2540} className="mt-2 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+          </label>
+          <p className="text-xs text-slate-500">Pisahkan beberapa domain dengan koma. Domain harus sama persis, bukan Gmail atau domain publik.</p>
+          <label className="block text-xs font-black text-slate-700">Kelompok tujuan peserta baru
+            <select value={kelompokId} disabled={disabled} onChange={(e) => {setKelompokId(e.target.value);setGroupUnitId("");}} className="mt-2 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm">
+              <option value="">Pilih kelompok</option>{kelompokList.filter(item => item.is_active == null || enabled(item.is_active)).map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
+            </select>
+          </label>
+          {!kelompokList.length ? <p className="text-xs text-amber-700">Tambahkan kelompok terlebih dahulu. Coach boleh kosong.</p> : null}
+          <label className="block text-xs font-black text-slate-700">Group tujuan (opsional)
+            <select value={groupUnitId} disabled={disabled || !kelompokId} onChange={(e) => setGroupUnitId(e.target.value)} className="mt-2 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm">
+              <option value="">Tanpa group tambahan</option>{childGroupList.filter(item => String(item.parent_id) === kelompokId && (item.is_active == null || enabled(item.is_active))).map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
+            </select>
+          </label>
+          <p className="text-xs text-slate-500">Peserta memperoleh kode login otomatis setelah OTP. Tanggal mulai program adalah hari aktivasi (WIB).</p>
+        </div> : null}
+        {editable ? <button type="button" disabled={disabled || (mode === "open_domain" && (!domains.trim() || !kelompokId))} onClick={() => save({ mode, domains: domains.split(",").map(d => d.trim()).filter(Boolean), kelompokId, groupUnitId })} className="mt-4 w-full rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Metode Pendaftaran</button> : null}
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          {savedOpen ? <>
+            <a href={signupPath} target="_blank" rel="noopener noreferrer" className="rounded-2xl bg-teal-50 p-3 text-center text-sm font-bold text-teal-800">Buka Pendaftaran</a>
+            <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin + signupPath); setCopied(true); } catch { setCopied(false); } }} className="rounded-2xl border border-teal-200 p-3 text-sm font-bold text-teal-800">{copied ? "Link tersalin" : "Salin Link Pendaftaran"}</button>
+          </> : <a href={`/wellness/import?company_id=${encodeURIComponent(companyId)}`} className="rounded-2xl bg-teal-50 p-3 text-center text-sm font-bold text-teal-800">Import Data Peserta</a>}
+        </div>
+        <p className="mt-3 text-xs text-slate-500">Perubahan metode hanya mengatur pendaftaran baru. Peserta yang sudah tercatat tetap dapat login sesuai aksesnya.</p>
+      </>}
+    </section>
   );
 }

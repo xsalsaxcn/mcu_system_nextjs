@@ -4,6 +4,7 @@
 
 import { NextRequest } from "next/server";
 import nodemailer from "nodemailer";
+import { issueDomainOtp } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import {
@@ -189,7 +190,7 @@ export async function POST(req: NextRequest) {
 
     const { data: participant, error } = await supabase
       .from("wellness_participants")
-      .select("id,code,name,email,phone,is_active")
+      .select("id,code,name,email,phone,is_active,wellness_self_registered")
       .eq("code", code)
       .eq("wellness_company_id", companyId)
       .maybeSingle();
@@ -207,6 +208,16 @@ export async function POST(req: NextRequest) {
     const control = await loadParticipantControl(supabase, participant.id);
     if (!control.session_enabled) {
       return fail("Session Wellness dinonaktifkan oleh Admin.", 403);
+    }
+
+    if (participant.wellness_self_registered === true) {
+      if (!email || email !== clean(participant.email).toLowerCase()) return fail("Email tidak sesuai dengan peserta.", 400);
+      try {
+        return await issueDomainOtp(supabase, { companyId, purpose: "login", email, code });
+      } catch (error: any) {
+        console.error("WELLNESS_DOMAIN_LOGIN_ISSUE_V1", error?.code || "CONFIG_OR_DELIVERY");
+        return fail("OTP belum dapat dikirim. Hubungi admin atau coba lagi nanti.", 503);
+      }
     }
 
     const storedEmail = clean(participant.email).toLowerCase();

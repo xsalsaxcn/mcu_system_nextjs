@@ -4,11 +4,12 @@
 import { useEffect, useState } from "react";
 
 export default function WellnessSignupPage() {
-  const [step, setStep] = useState<"request" | "verify">("request");
+  const [step, setStep] = useState<"request" | "verify" | "success">("request");
 
   const [form, setForm] = useState({
     company_id: "",
     employee_no: "",
+    name: "",
     email: "",
     phone: "",
     otp: "",
@@ -19,6 +20,7 @@ export default function WellnessSignupPage() {
   );
 
   const [loading, setLoading] = useState(false);
+  const [registeredCode, setRegisteredCode] = useState("");
 
   const [
     participantCompaniesV126C,
@@ -49,6 +51,11 @@ export default function WellnessSignupPage() {
             ? result.companies
             : [],
         );
+        const requested = new URLSearchParams(window.location.search).get("company_id");
+        if (requested && result?.ok && result.companies?.some((c: any) => String(c.id) === requested)) {
+          setForm(prev => ({ ...prev, company_id: requested }));
+        }
+
       })
       .catch(() => {
         if (active) {
@@ -65,6 +72,17 @@ export default function WellnessSignupPage() {
       active = false;
     };
   }, []);
+
+  const selectedCompany = participantCompaniesV126C.find(c => String(c.id) === form.company_id);
+  const openRegistration = selectedCompany?.registration_mode === "open_domain";
+  const registrationUnavailable = selectedCompany?.registration_mode === "unavailable";
+  const domains: string[] = Array.isArray(selectedCompany?.registration_domains) ? selectedCompany.registration_domains : [];
+  useEffect(() => {
+    if (step !== "request") return;
+    setMessage(registrationUnavailable ? "Pendaftaran belum tersedia. Hubungi admin." :
+      openRegistration ? `Daftar dengan email perusahaan: ${domains.map(d => "@" + d).join(", ")}. Verifikasi OTP wajib.` :
+      "Masukkan No Karyawan yang sudah didaftarkan oleh admin Wellness.");
+  }, [form.company_id, openRegistration, registrationUnavailable, step]);
 
   function update(key: string, value: string) {
     setForm((prev) => ({
@@ -83,13 +101,17 @@ export default function WellnessSignupPage() {
       return;
     }
 
+    if (registrationUnavailable || !selectedCompany) { setMessage("Pendaftaran belum tersedia."); return; }
+    if (openRegistration && !domains.includes(form.email.trim().toLowerCase().split("@")[1])) {
+      setMessage("Email harus menggunakan domain perusahaan yang diizinkan."); return;
+    }
     setLoading(true);
-    setMessage("Mengecek data karyawan dan mengirim OTP ke email...");
+    setMessage(openRegistration ? "Mengirim OTP ke email perusahaan..." : "Mengecek data karyawan dan mengirim OTP ke email...");
 
-    const json = await fetch("/api/wellness/signup/request-otp", {
+    const json = await fetch(openRegistration ? "/api/wellness/signup/open" : "/api/wellness/signup/request-otp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify(openRegistration ? { ...form, action: "request" } : form),
     })
       .then((r) => r.json())
       .catch(() => ({ ok: false, message: "Gagal menghubungi server." }));
@@ -111,10 +133,10 @@ export default function WellnessSignupPage() {
     setLoading(true);
     setMessage("Memverifikasi OTP dan membuat akses peserta...");
 
-    const json = await fetch("/api/wellness/signup/verify", {
+    const json = await fetch(openRegistration ? "/api/wellness/signup/open" : "/api/wellness/signup/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify(openRegistration ? { ...form, action: "verify" } : form),
     })
       .then((r) => r.json())
       .catch(() => ({ ok: false, message: "Gagal menghubungi server." }));
@@ -123,6 +145,13 @@ export default function WellnessSignupPage() {
 
     if (!json.ok) {
       setMessage(json.message || "OTP tidak valid.");
+      return;
+    }
+
+    if (openRegistration) {
+      setRegisteredCode(String(json.code || ""));
+      setStep("success");
+      setMessage("Akun berhasil diaktifkan. Simpan kode peserta Anda untuk login.");
       return;
     }
 
@@ -177,12 +206,12 @@ export default function WellnessSignupPage() {
               </div>
               <div className="min-w-0">
                 <h1 className="text-3xl font-black tracking-tight text-slate-950">
-                  {step === "request" ? "Sign Up Peserta" : "Verifikasi OTP"}
+                  {step === "request" ? "Sign Up Peserta" : step === "success" ? "Pendaftaran Berhasil" : "Verifikasi OTP"}
                 </h1>
                 <p className="mt-1 text-sm font-semibold leading-6 text-slate-500">
                   {step === "request"
                     ? "Lengkapi data untuk aktivasi akun portal peserta."
-                    : "Masukkan kode OTP yang sudah dikirim ke email Anda."}
+                    : step === "success" ? "Akun Wellness Anda sudah aktif." : "Masukkan kode OTP yang sudah dikirim ke email Anda."}
                 </p>
               </div>
             </div>
@@ -203,7 +232,16 @@ export default function WellnessSignupPage() {
               </div>
             </div>
 
-            {step === "request" ? (
+            {step === "success" ? (
+              <div className="mt-6 space-y-4">
+                <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
+                  <p className="text-xs font-bold text-teal-700">Kode Peserta (digunakan pada kolom Kode Karyawan)</p>
+                  <p className="mt-2 break-all text-lg font-black text-slate-900">{registeredCode}</p>
+                  <p className="mt-2 text-xs text-teal-800">Kode peserta juga tercantum dalam email OTP aktivasi. Gunakan kode ini dan email perusahaan untuk login.</p>
+                </div>
+                <a href="/wellness/portal" className="block rounded-2xl bg-teal-700 px-5 py-4 text-center text-sm font-black text-white">Lanjut Login</a>
+              </div>
+            ) : step === "request" ? (
               <form onSubmit={requestOtp} className="mt-6 grid gap-5">
                 <label className="grid gap-2 text-sm font-black text-slate-700">
                   Perusahaan
@@ -217,7 +255,7 @@ export default function WellnessSignupPage() {
                       )
                     }
                     disabled={
-                      companiesLoadingV126C
+                      companiesLoadingV126C || loading
                     }
                     required
                   >
@@ -242,7 +280,12 @@ export default function WellnessSignupPage() {
                   </select>
                 </label>
 
-                <label className="grid gap-2 text-sm font-black text-slate-700">
+                {openRegistration ? (
+                  <label className="grid gap-2 text-sm font-black text-slate-700">Nama Lengkap
+                    <input className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-4 text-sm" value={form.name} disabled={loading} maxLength={160} onChange={e => update("name", e.target.value)} required />
+                    <span className="text-xs text-slate-500">Kode peserta dibuat otomatis setelah verifikasi email.</span>
+                  </label>
+                ) : <label className="grid gap-2 text-sm font-black text-slate-700">
                   Kode Karyawan
                   <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 shadow-sm transition focus-within:border-teal-400 focus-within:ring-4 focus-within:ring-teal-100">
                     <span className="mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-600">
@@ -255,11 +298,12 @@ export default function WellnessSignupPage() {
                       className="min-w-0 flex-1 bg-transparent py-4 text-sm font-bold text-slate-900 outline-none placeholder:text-slate-400"
                       placeholder="Contoh: 278"
                       value={form.employee_no}
+                      disabled={loading}
                       onChange={(e) => update("employee_no", e.target.value)}
                       required
                     />
                   </div>
-                </label>
+                </label>}
 
                 <label className="grid gap-2 text-sm font-black text-slate-700">
                   Email
@@ -273,8 +317,9 @@ export default function WellnessSignupPage() {
                     <input
                       type="email"
                       className="min-w-0 flex-1 bg-transparent py-4 text-sm font-bold text-slate-900 outline-none placeholder:text-slate-400"
-                      placeholder="nama@email.com"
+                      placeholder={openRegistration && domains.length ? "nama@" + domains[0] : "nama@email.com"}
                       value={form.email}
+                      disabled={loading}
                       onChange={(e) => update("email", e.target.value)}
                       required
                     />
@@ -294,6 +339,7 @@ export default function WellnessSignupPage() {
                       className="min-w-0 flex-1 bg-transparent py-4 text-sm font-bold text-slate-900 outline-none placeholder:text-slate-400"
                       placeholder="08xxxxxxxxxx"
                       value={form.phone}
+                      disabled={loading}
                       onChange={(e) => update("phone", e.target.value)}
                       required
                     />
@@ -301,7 +347,7 @@ export default function WellnessSignupPage() {
                 </label>
 
                 <button
-                  disabled={loading}
+                  disabled={loading || registrationUnavailable || !selectedCompany}
                   className="mt-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-700 px-5 py-4 text-sm font-black text-white shadow-xl shadow-teal-100 transition hover:-translate-y-0.5 hover:shadow-2xl active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {loading ? "Mengirim OTP..." : "Daftar & Kirim OTP"}
@@ -316,8 +362,8 @@ export default function WellnessSignupPage() {
               <form onSubmit={verifyOtp} className="mt-6 grid gap-5">
                 <div className="grid gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-xs font-bold text-slate-500">
                   <div className="flex justify-between gap-4">
-                    <span>Kode Karyawan</span>
-                    <span className="text-right font-black text-slate-900">{form.employee_no}</span>
+                    <span>{openRegistration ? "Nama Lengkap" : "Kode Karyawan"}</span>
+                    <span className="text-right font-black text-slate-900">{openRegistration ? form.name : form.employee_no}</span>
                   </div>
                   <div className="flex justify-between gap-4">
                     <span>Email</span>
@@ -343,6 +389,7 @@ export default function WellnessSignupPage() {
                       className="min-w-0 flex-1 bg-transparent py-4 text-center text-lg font-black tracking-[0.25em] text-slate-900 outline-none placeholder:text-sm placeholder:font-bold placeholder:tracking-normal placeholder:text-slate-400"
                       placeholder="6 digit OTP"
                       value={form.otp}
+                      disabled={loading}
                       onChange={(e) => update("otp", e.target.value)}
                       required
                     />
@@ -358,6 +405,7 @@ export default function WellnessSignupPage() {
 
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => setStep("request")}
                   className="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-black text-slate-600 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700"
                 >

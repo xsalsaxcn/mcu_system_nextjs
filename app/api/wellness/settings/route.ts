@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import crypto from "crypto";
+import { registrationDomains, validCorporateDomain } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
@@ -159,6 +160,7 @@ export async function GET(req: NextRequest) {
       parametersRes,
       miniMcuRes,
       coachesRes,
+      registrationRes,
     ] = await Promise.all([
       supabase
         .from("wellness_companies")
@@ -182,6 +184,7 @@ export async function GET(req: NextRequest) {
         .order("sort_order", { ascending: true }),
 
       supabase.rpc("wellness_company_coach_scope_v1"),
+      supabase.from("wellness_company_registration_policies").select("company_id,mode,domains,kelompok_id,group_unit_id"),
     ]);
 
     if (companiesRes.error) throw companiesRes.error;
@@ -201,6 +204,8 @@ export async function GET(req: NextRequest) {
       miniMcuParameters: miniMcuRes.data || [],
       coaches: activeCoaches,
       coachScopeReady,
+      registrationPolicies: registrationRes.error ? [] : registrationRes.data || [],
+      registrationReady: !registrationRes.error,
       canManageCoachAccounts: canCreateWellnessCompany(user.role),
       defaults: {
         mainParameters: MAIN_PARAMETERS,
@@ -221,6 +226,29 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = clean(body.action);
     const supabase = getSupabaseAdmin();
+
+    if (action === "save_registration_policy") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengatur pendaftaran.", 403);
+      const companyId = optionalId(body.companyId);
+      const mode = clean(body.mode);
+      const domains = registrationDomains(body.domains);
+      const kelompok = mode === "open_domain" ? optionalId(body.kelompokId) : null;
+      const group = mode === "open_domain" ? optionalId(body.groupUnitId) : null;
+      if (!companyId || !["open_domain", "import_only"].includes(mode)) return fail("Pilih perusahaan dan mode pendaftaran.", 400);
+      if (mode === "open_domain" && (!kelompok || !domains.length || domains.length > 10 || !domains.every(validCorporateDomain))) {
+        return fail("Isi 1–10 domain email perusahaan (bukan Gmail/email publik) dan pilih kelompok tujuan.", 400);
+      }
+      const { data, error } = await supabase.rpc("wellness_set_registration_policy_v1", {
+        p_company: companyId, p_mode: mode, p_domains: mode === "open_domain" ? domains : [],
+        p_kelompok: kelompok, p_group: group,
+      });
+      if (error) {
+        if (error.code === "22023") return fail(error.message || "Setting pendaftaran tidak valid.", 400);
+        console.error("WELLNESS_REGISTRATION_POLICY_V1", error.code);
+        return fail("Setting pendaftaran belum dapat disimpan. Periksa SQL dan akses database.", 503);
+      }
+      return ok({ policy: data });
+    }
 
     if (action === "save_company") {
       if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat menambahkan perusahaan.", 403);

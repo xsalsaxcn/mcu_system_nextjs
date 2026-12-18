@@ -2,6 +2,7 @@
 import nodemailer from "nodemailer";
 import crypto from "crypto";
 import { NextRequest } from "next/server";
+import { getRegistrationPolicy } from "@/lib/wellness/domainRegistration";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { fail, ok } from "@/lib/server/response";
 
@@ -182,6 +183,9 @@ export async function POST(
 
     const supabase =
       getSupabaseAdmin();
+    const policy = await getRegistrationPolicy(supabase, companyId);
+    if (policy.mode !== "import_only") return fail("Gunakan pendaftaran email perusahaan atau Login jika sudah terdaftar.", 403);
+
 
 
 
@@ -194,7 +198,7 @@ export async function POST(
           "wellness_participants"
         )
         .select(
-          "id,code,name,email,phone,is_active,user_id"
+          "id,code,name,email,phone,is_active,user_id,wellness_self_registered"
         )
         .eq(
           "code",
@@ -221,6 +225,8 @@ export async function POST(
     }
 
 
+
+    if (participant.wellness_self_registered === true) return fail("Akun sudah aktif. Gunakan Login.", 403);
 
     if (
       participant.is_active === 0 ||

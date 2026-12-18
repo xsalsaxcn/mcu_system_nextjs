@@ -32,12 +32,17 @@ export async function GET() {
       throw error;
     }
 
+    const policies = await supabase.from("wellness_company_registration_policies").select("company_id,mode,domains");
+    // Legacy login dropdown remains usable when policy loading fails; signup itself fails closed.
+    const policyByCompany = new Map<number, any>((policies.data || []).map((row: any) => [Number(row.company_id), row]));
     const companies = (data || [])
       .filter((row: any) =>
         isActive(row?.is_active),
       )
       .map((row: any) => ({
         id: Number(row?.id || 0),
+        registration_mode: policies.error ? "unavailable" : policyByCompany.get(Number(row.id))?.mode || "import_only",
+        registration_domains: policies.error ? [] : policyByCompany.get(Number(row.id))?.domains || [],
         name: String(
           row?.name || "",
         ).trim(),
