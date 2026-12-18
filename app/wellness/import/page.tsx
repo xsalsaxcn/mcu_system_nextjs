@@ -36,19 +36,23 @@ function WellnessImport() {
         setSettingsMessage(json.message || "Setting Wellness belum siap. Jalankan SQL setting Wellness atau tambah perusahaan di /wellness/settings.");
         return;
       }
-      const loadedCompanies = json.companies || [];
+      const loadedCompanies = (json.companies || []).filter((company: any) => company.is_active == null || [true, 1, "1"].includes(company.is_active));
       const loadedGroups = json.groupUnits || [];
       setCompanies(loadedCompanies);
       setGroupUnits(loadedGroups);
       setSettingsReady(true);
-      setSettingsMessage(loadedCompanies.length ? "Pilih perusahaan/kelompok/group yang sudah ada agar upload peserta masuk ke scope yang tepat." : "Belum ada perusahaan di Setting Wellness. Tambahkan dulu di /wellness/settings atau input nama perusahaan baru manual.");
-      if (!selectedCompanyId && loadedCompanies[0]?.id) {
-        setSelectedCompanyId(String(loadedCompanies[0].id));
-        setWellnessCompanyNameV348(loadedCompanies[0].name || "");
+      const requested = new URLSearchParams(window.location.search).get("company_id") || "";
+      const chosen = requested
+        ? loadedCompanies.find((company: any) => String(company.id) === requested)
+        : undefined;
+      setSettingsMessage(requested && !chosen ? "Perusahaan tujuan tidak ditemukan atau nonaktif. Pilih perusahaan yang benar." : loadedCompanies.length ? "Pilih perusahaan/kelompok/group agar upload masuk ke scope yang tepat." : "Belum ada perusahaan aktif. Tambahkan melalui Admin atau Setting Wellness.");
+      if (!selectedCompanyId && chosen?.id) {
+        setSelectedCompanyId(String(chosen.id));
+        setWellnessCompanyNameV348(chosen.name || "");
       }
     } catch {
       setSettingsReady(false);
-      setSettingsMessage("Gagal memuat daftar perusahaan. Kamu masih bisa input nama perusahaan manual, tetapi pilihan kelompok/group dari setting tidak akan muncul.");
+      setSettingsMessage("Gagal memuat daftar perusahaan. Jangan import sebelum perusahaan tujuan terkonfirmasi.");
     }
   }
 
@@ -84,6 +88,11 @@ function WellnessImport() {
     event.preventDefault();
     if (!file) {
       setMessage("Pilih file Excel terlebih dahulu.");
+      return;
+    }
+
+    if (!settingsReady || !selectedCompanyId) {
+      setMessage("Pilih perusahaan aktif yang sudah terdaftar sebelum import peserta.");
       return;
     }
 
@@ -131,8 +140,8 @@ function WellnessImport() {
               <div className="mt-2 max-w-3xl text-sm font-medium text-rose-50">Import identitas peserta + baseline MCU sebagai dasar treatment dan before-after program.</div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <a href="/wellness/settings" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Setting Parameter</a>
-              <a href="/wellness/history-import" className="rounded-2xl bg-white/15 px-4 py-3 text-center text-sm font-black text-white ring-1 ring-white/25">Import History MCU</a>
+              <a href={selectedCompanyId ? `/wellness/settings?company_id=${encodeURIComponent(selectedCompanyId)}` : "/wellness/settings"} className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Setting Parameter</a>
+              <a href={selectedCompanyId ? `/wellness/history-import?company_id=${encodeURIComponent(selectedCompanyId)}` : "/wellness/history-import"} className="rounded-2xl bg-white/15 px-4 py-3 text-center text-sm font-black text-white ring-1 ring-white/25">Import History MCU</a>
             </div>
           </div>
         </div>
@@ -153,14 +162,14 @@ function WellnessImport() {
                   <div className="text-sm font-black text-blue-950">Target Upload Peserta per Grup</div>
                   <div className="mt-1 break-words text-xs font-bold leading-5 text-blue-700">{settingsMessage}</div>
                 </div>
-                <a href="/wellness/settings" className="shrink-0 rounded-2xl bg-white px-3 py-2 text-center text-xs font-black text-blue-700 ring-1 ring-blue-100">Kelola Setting</a>
+                <a href={selectedCompanyId ? `/wellness/settings?company_id=${encodeURIComponent(selectedCompanyId)}` : "/wellness/settings"} className="shrink-0 rounded-2xl bg-white px-3 py-2 text-center text-xs font-black text-blue-700 ring-1 ring-blue-100">Kelola Setting</a>
               </div>
               {/* WELLNESS_IMPORT_LAYOUT_FIX_V356: responsive fields to prevent dropdown overlap on 1366px screens. */}
               <div className="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
                 <label className="grid min-w-0 gap-2 text-xs font-black text-blue-900 xl:col-span-2">
                   Pilih Perusahaan yang Sudah Ada
                   <select className="w-full min-w-0 truncate rounded-2xl border border-blue-200 bg-white px-4 py-3 pr-10 text-sm font-bold text-slate-900" value={selectedCompanyId} onChange={(e) => handleCompanyChange(e.target.value)}>
-                    <option value="">Input perusahaan baru / manual</option>
+                    <option value="">Pilih perusahaan aktif</option>
                     {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
                   </select>
                 </label>
@@ -191,12 +200,11 @@ function WellnessImport() {
                 <label className="text-sm font-semibold text-slate-700">Company Name (Entitas Perusahaan)</label>
                 <input
                   value={wellnessCompanyNameV348}
-                  onChange={(e) => setWellnessCompanyNameV348(e.target.value)}
                   placeholder={selectedCompanyId ? "Otomatis dari perusahaan yang dipilih" : "Contoh: PT Harmony Wellness"}
-                  readOnly={!!selectedCompanyId}
+                  readOnly
                   className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100 read-only:bg-slate-50 read-only:text-slate-500"
                 />
-                <p className="text-xs text-slate-500">Jika memilih perusahaan yang sudah ada, field ini dikunci agar tidak typo. Pilih opsi input perusahaan baru bila ingin membuat entitas baru.</p>
+                <p className="text-xs text-slate-500">Nama mengikuti perusahaan yang dipilih. Tambahkan perusahaan baru melalui Admin atau Setting Wellness.</p>
               </div>
 
               <label className="text-sm font-black text-slate-700">Risk Cluster / Label Risiko Default (opsional)</label>
@@ -207,7 +215,7 @@ function WellnessImport() {
               Nama Sheet, opsional
               <input className="rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" placeholder="Kosongkan untuk sheet pertama" value={sheetName} onChange={(e) => setSheetName(e.target.value)} />
             </label>
-            <button disabled={loading} className="rounded-2xl bg-rose-600 px-5 py-4 text-sm font-black text-white shadow-sm disabled:opacity-60">{loading ? "Importing..." : "Import Peserta"}</button>
+            <button disabled={loading || !settingsReady || !selectedCompanyId} className="rounded-2xl bg-rose-600 px-5 py-4 text-sm font-black text-white shadow-sm disabled:opacity-60">{loading ? "Importing..." : "Import Peserta"}</button>
           </div>
         </form>
 

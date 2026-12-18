@@ -75,9 +75,12 @@ function WellnessSettings() {
       setMiniMcuParameters(json.miniMcuParameters || []);
       setDefaultMain(json.defaults?.mainParameters || FALLBACK_MAIN_PARAMETERS);
       setDefaultMini(json.defaults?.miniMcuParameters || FALLBACK_MINI_MCU_PARAMETERS);
-      const firstCompany = selectedCompanyId || String(json.companies?.[0]?.id || "");
-      if (firstCompany) setSelectedCompanyId(firstCompany);
-      setMessage("Setting Wellness berhasil dimuat.");
+      const requested = selectedCompanyId || new URLSearchParams(window.location.search).get("company_id") || "";
+      const chosen = requested
+        ? (json.companies || []).find((company: any) => String(company.id) === requested)
+        : json.companies?.[0];
+      setSelectedCompanyId(chosen ? String(chosen.id) : "");
+      setMessage(requested && !chosen ? "Perusahaan yang diminta tidak ditemukan. Pilih perusahaan yang benar." : "Setting Wellness berhasil dimuat.");
     } catch (error: any) {
       setMessage(error?.message || "Gagal memuat setting Wellness.");
     } finally {
@@ -137,8 +140,13 @@ function WellnessSettings() {
   async function saveCompany(event: React.FormEvent) {
     event.preventDefault();
     const json = await post({ action: "save_company", name: companyName }, "Perusahaan Wellness berhasil disimpan.");
-    if (json?.company?.id) setSelectedCompanyId(String(json.company.id));
-    if (json?.company?.id) setCompanyName("");
+    if (json?.company?.id) {
+      setSelectedCompanyId(String(json.company.id));
+      setCompanyName("");
+      setParentKelompokId("");
+      setSelectedCoachId("");
+      setMessage("Perusahaan baru siap. Tambahkan kelompok dan Coach, lalu import peserta.");
+    }
   }
 
   async function addKelompok(event: React.FormEvent) {
@@ -210,7 +218,7 @@ function WellnessSettings() {
               <div className="text-3xl font-black">Setting Parameter Wellness</div>
               <div className="mt-2 max-w-3xl text-sm font-medium text-rose-50">Atur Main Entity, Kelompok, Group, Coach, form harian, dan parameter Mini MCU sebelum import peserta.</div>
             </div>
-            <a href="/wellness/import" className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Lanjut Import Peserta</a>
+            <a href={selectedCompanyId ? `/wellness/import?company_id=${encodeURIComponent(selectedCompanyId)}` : "/wellness/import"} className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-black text-rose-700 shadow-sm">Lanjut Import Peserta</a>
           </div>
         </div>
       </section>
@@ -222,13 +230,17 @@ function WellnessSettings() {
           <form onSubmit={saveCompany} className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="text-xl font-black text-slate-900">1. Nama Perusahaan</div>
             <div className="mt-1 text-sm font-semibold text-slate-500">Main Entity program Wellness.</div>
-            <input className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" placeholder="Contoh: PT Guntner Indonesia" value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
+            <input className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" placeholder="Contoh: PT Sehat Indonesia" value={companyName} onChange={(e) => setCompanyName(e.target.value)} />
             <button disabled={loading || !companyName.trim()} className="mt-3 w-full rounded-2xl bg-rose-600 px-4 py-3 text-sm font-black text-white disabled:opacity-60">Simpan Perusahaan</button>
           </form>
 
           <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="text-xl font-black text-slate-900">Pilih Entity Aktif</div>
-            <select className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" value={selectedCompanyId} onChange={(e) => setSelectedCompanyId(e.target.value)}>
+            <select className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" value={selectedCompanyId} onChange={(e) => {
+              setSelectedCompanyId(e.target.value);
+              setParentKelompokId("");
+              setSelectedCoachId("");
+            }}>
               <option value="">Pilih perusahaan</option>
               {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
             </select>

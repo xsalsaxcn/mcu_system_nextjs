@@ -276,6 +276,39 @@ export default function WellnessAdminMobilePage() {
   // WELLNESS_COMPANY_NAKES_DIRECT_LINK_V90_1
   const [nakesLinkCompany, setNakesLinkCompany] = useState<any>(null);
   const [nakesLinkCopied, setNakesLinkCopied] = useState(false);
+  // WELLNESS_MULTI_COMPANY_ONBOARDING_V1
+  const [companyFormOpen, setCompanyFormOpen] = useState(false);
+  const [newCompanyName, setNewCompanyName] = useState("");
+  const [companySaving, setCompanySaving] = useState(false);
+  const [companyCreateError, setCompanyCreateError] = useState("");
+  const [createdCompany, setCreatedCompany] = useState<{ id: number; name: string } | null>(null);
+
+  async function createCompany(event: React.FormEvent) {
+    event.preventDefault();
+    if (companySaving || createdCompany || !newCompanyName.trim()) return;
+    setCompanySaving(true);
+    setCompanyCreateError("");
+    try {
+      const response = await fetch("/api/wellness/settings", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_company", name: newCompanyName }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok || !json?.company?.id) {
+        setCompanyCreateError(json?.message || "Status penyimpanan belum terkonfirmasi. Refresh daftar sebelum mencoba lagi.");
+        return;
+      }
+      setCreatedCompany({ id: Number(json.company.id), name: String(json.company.name) });
+      setNewCompanyName("");
+      await load({ quiet: true }).catch(() => null);
+    } catch {
+      setCompanyCreateError("Koneksi terputus. Refresh daftar perusahaan sebelum mencoba kembali.");
+    } finally {
+      setCompanySaving(false);
+    }
+  }
 
   function companyNakesFormPath(company: any) {
     const companyId = Number(company?.id || 0);
@@ -951,8 +984,11 @@ export default function WellnessAdminMobilePage() {
     const participantCode = clean(item?.code).toLowerCase();
     const latestRow = rows.find((row: any) => {
       const rowId = Number(row?.participant_id || row?.id || 0);
-      if (participantId > 0 && rowId === participantId) return true;
+      if (participantId > 0) return rowId === participantId;
+      const companyId = Number(item?.company_id || item?.wellness_company_id || 0);
       return Boolean(
+        companyId > 0 &&
+        Number(row?.company_id || row?.wellness_company_id || 0) === companyId &&
         participantCode && clean(row?.code).toLowerCase() === participantCode,
       );
     });
@@ -2042,6 +2078,18 @@ export default function WellnessAdminMobilePage() {
 
           {view === "companies" ? (
             <section className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
+              {["admin", "super_admin", "wellness_admin"].includes(clean(admin.role).toLowerCase()) ? (
+                <div className="lg:col-span-2 flex justify-end">
+                  <button type="button" onClick={() => {
+                    setCompanyCreateError("");
+                    setCreatedCompany(null);
+                    setNewCompanyName("");
+                    setCompanyFormOpen(true);
+                  }} className="w-full rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-black text-white shadow-sm hover:bg-emerald-800 sm:w-auto">
+                    + Tambah Perusahaan
+                  </button>
+                </div>
+              ) : null}
               {enrichedCompanies.map((company: any, index: number) => (
                 <article
                   key={company.id}
@@ -2092,6 +2140,11 @@ export default function WellnessAdminMobilePage() {
                     >
                       🔗 Link Input NAKES
                     </button>
+                    {["admin", "super_admin", "wellness_admin"].includes(clean(admin.role).toLowerCase()) ? (
+                      <a href={`/wellness/settings?company_id=${encodeURIComponent(String(company.id))}`} className="sm:col-span-2 rounded-2xl border border-slate-200 px-4 py-2.5 text-center text-xs font-black text-slate-700 hover:bg-slate-50">
+                        Kelola Kelompok, Coach &amp; Parameter
+                      </a>
+                    ) : null}
                   </div>
                 </article>
               ))}
@@ -3459,6 +3512,36 @@ export default function WellnessAdminMobilePage() {
           })}
         </div>
       </nav>
+
+      {companyFormOpen ? (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4">
+          <form onSubmit={createCompany} role="dialog" aria-modal="true" aria-labelledby="new-company-title" className="w-full max-w-md space-y-4 rounded-[1.5rem] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="new-company-title" className="text-lg font-black text-slate-950">Tambah Perusahaan</h2>
+              <button type="button" disabled={companySaving} onClick={() => setCompanyFormOpen(false)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold disabled:opacity-50">Tutup</button>
+            </div>
+            {createdCompany ? (
+              <div className="space-y-3" aria-live="polite">
+                <div className="rounded-2xl bg-emerald-50 p-4 text-sm font-bold text-emerald-800">
+                  {createdCompany.name} berhasil dibuat. Lanjutkan pengaturan kelompok dan penanggung jawab sebelum import peserta.
+                </div>
+                <a href={`/wellness/settings?company_id=${encodeURIComponent(String(createdCompany.id))}`} className="block rounded-2xl bg-emerald-700 px-4 py-3 text-center text-sm font-black text-white">Lanjut Pengaturan Perusahaan</a>
+                <button type="button" onClick={() => setCompanyFormOpen(false)} className="w-full rounded-2xl border px-4 py-3 text-sm font-bold">Kembali ke daftar</button>
+              </div>
+            ) : (
+              <>
+                <label className="block text-sm font-bold text-slate-700">
+                  Nama perusahaan
+                  <input required minLength={2} maxLength={160} autoFocus disabled={companySaving} value={newCompanyName} onChange={(event) => setNewCompanyName(event.target.value)} placeholder="Contoh: PT Sehat Indonesia" className="mt-2 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm text-slate-950" />
+                </label>
+                <p className="text-xs leading-5 text-slate-600">Perusahaan akan menggunakan fitur Wellness yang sama. Data peserta, kelompok, akun, dan riwayat perusahaan lain tidak disalin.</p>
+                {companyCreateError ? <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-800">{companyCreateError}</div> : null}
+                <button type="submit" disabled={companySaving || newCompanyName.trim().length < 2} className="w-full rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{companySaving ? "Menyimpan..." : "Buat Perusahaan"}</button>
+              </>
+            )}
+          </form>
+        </div>
+      ) : null}
 
       {nakesLinkCompany ? (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">

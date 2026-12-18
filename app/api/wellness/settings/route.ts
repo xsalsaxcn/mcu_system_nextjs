@@ -3,6 +3,7 @@ import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { canManageWellness } from "@/lib/wellness/auth";
+import { canCreateWellnessCompany, normalizeCompanyName, validCompanyName, validateCompanyScope } from "@/lib/wellness/companyOnboarding";
 
 // WELLNESS_SETTINGS_PARAMETER_V350_API
 // WELLNESS_SETTINGS_COACH_DROPDOWN_V121
@@ -236,35 +237,17 @@ async function syncPrimaryCoachAssignment(
   }
 }
 
-async function getOrCreateCompany(supabase: any, name: string) {
-  const companyName = clean(name);
-  if (!companyName) throw new Error("Nama perusahaan wajib diisi.");
-
-  const { data: existing, error: selectError } = await supabase
-    .from("wellness_companies")
-    .select("*")
-    .eq("name", companyName)
-    .maybeSingle();
-  if (selectError) throw selectError;
-  if (existing?.id) return existing;
-
-  const { data, error } = await supabase
-    .from("wellness_companies")
-    .insert({ name: companyName, is_active: 1 })
-    .select("*")
-    .single();
-  if (error) throw error;
-  return data;
-}
-
 async function getOrCreateGroupUnit(supabase: any, input: any) {
   const companyId = toNumber(input.companyId || input.company_id);
-  const parentId = toNumber(input.parentId || input.parent_id);
   const unitType = clean(input.unitType || input.unit_type || "kelompok") || "kelompok";
+  const parentId = unitType === "group" ? toNumber(input.parentId || input.parent_id) : null;
   const name = clean(input.name);
   const coachName = clean(input.coachName || input.coach_name);
   if (!companyId) throw new Error("Pilih perusahaan terlebih dahulu.");
   if (!name) throw new Error("Nama kelompok/group wajib diisi.");
+  if (unitType === "group" && !parentId) throw new Error("Pilih kelompok induk terlebih dahulu.");
+  const scopeError = await validateCompanyScope(supabase, companyId, unitType === "group" ? parentId : null);
+  if (scopeError) throw new Error(scopeError);
 
   let query = supabase
     .from("wellness_group_units")
@@ -427,8 +410,24 @@ export async function POST(req: NextRequest) {
     const supabase = getSupabaseAdmin();
 
     if (action === "save_company") {
-      const company = await getOrCreateCompany(supabase, body.name || body.companyName);
-      await saveProgramParameters(supabase, Number(company.id), [], []);
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat menambahkan perusahaan.", 403);
+      const name = normalizeCompanyName(body.name || body.companyName);
+      if (!validCompanyName(name)) return fail("Nama perusahaan wajib diisi (2–160 karakter).", 400);
+
+      // The RPC inserts the new company and both canonical parameter sets in ONE transaction.
+      // No upsert/reset of existing company settings. No copying participants or historical data.
+      const { data: company, error } = await supabase.rpc("wellness_create_company_onboarding_v1", {
+        p_name: name,
+        p_main_parameters: MAIN_PARAMETERS,
+        p_mini_parameters: MINI_MCU_PARAMETERS,
+      });
+      if (error) {
+        if (error.code === "23505") return fail("Nama perusahaan sudah terdaftar. Pilih perusahaan yang ada di Setting Wellness; tidak ada data yang diubah.", 409);
+        if (error.code === "PGRST202" || error.code === "42883") return fail("Setup onboarding belum aktif. Administrator perlu menjalankan SQL wellness_create_company_onboarding_v1.sql.", 503);
+        console.error("WELLNESS_COMPANY_ONBOARDING_V1", error.code);
+        return fail("Perusahaan gagal dibuat. Transaksi dibatalkan; periksa koneksi dan schema Wellness.", 500);
+      }
+      if (!company?.id) return fail("Status pembuatan belum terkonfirmasi. Refresh daftar perusahaan sebelum mencoba ulang.", 502);
       return ok({ company });
     }
 
@@ -483,6 +482,8 @@ export async function POST(req: NextRequest) {
     if (action === "save_parameters") {
       const companyId = toNumber(body.companyId || body.company_id);
       if (!companyId) return fail("Pilih perusahaan terlebih dahulu.");
+      const scopeError = await validateCompanyScope(supabase, companyId);
+      if (scopeError) return fail(scopeError, 400);
       await saveProgramParameters(supabase, companyId, body.parameters || [], body.miniMcuParameters || []);
       return ok({ saved: true });
     }

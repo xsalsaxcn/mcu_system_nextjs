@@ -204,11 +204,14 @@ function WellnessHistoryImport() {
     try {
       const json = await fetch("/api/wellness/settings", { cache: "no-store" }).then((res) => res.json());
       if (json.ok) {
-        const loaded = json.companies || [];
+        const loaded = (json.companies || []).filter((company: any) => company.is_active == null || [true, 1, "1"].includes(company.is_active));
         const loadedGroups = json.groupUnits || [];
         setCompanies(loaded);
         setGroupUnits(loadedGroups);
-        if (!companyId && loaded[0]?.id) setCompanyId(String(loaded[0].id));
+        const requested = new URLSearchParams(window.location.search).get("company_id") || "";
+        const chosen = loaded.find((company: any) => String(company.id) === requested);
+        if (!companyId && chosen?.id) setCompanyId(String(chosen.id));
+        if (requested && !chosen) setMessage("Perusahaan tujuan tidak ditemukan atau nonaktif. Pilih perusahaan yang benar.");
       }
     } catch {
       setCompanies([]);
@@ -366,6 +369,10 @@ function WellnessHistoryImport() {
       setMessage("Pilih file Excel history MCU terlebih dahulu.");
       return;
     }
+    if (!companyId || !companies.some((company: any) => String(company.id) === companyId)) {
+      setMessage("Pilih perusahaan aktif sebelum import history MCU.");
+      return;
+    }
     setLoading(true);
     setResult(null);
     setMessage("Mengimport history MCU...");
@@ -404,7 +411,7 @@ function WellnessHistoryImport() {
               <div className="mt-2 max-w-3xl text-sm font-medium text-blue-50">Import baseline MCU, mini MCU, atau final MCU agar grafik before-after per peserta terbaca.</div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <a href="/wellness/import" className="rounded-2xl bg-white/15 px-4 py-3 text-sm font-black text-white ring-1 ring-white/25">Import Peserta</a>
+              <a href={companyId ? `/wellness/import?company_id=${encodeURIComponent(companyId)}` : "/wellness/import"} className="rounded-2xl bg-white/15 px-4 py-3 text-sm font-black text-white ring-1 ring-white/25">Import Peserta</a>
               <a href="/wellness/dashboard" className="rounded-2xl bg-white px-4 py-3 text-sm font-black text-blue-800 shadow-sm">Dashboard</a>
             </div>
           </div>
@@ -434,7 +441,7 @@ function WellnessHistoryImport() {
               <label className="grid gap-2 text-sm font-black text-slate-700">
                 Company / Main Entity
                 <select className="rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" value={companyId} onChange={(event) => handleCompanyChange(event.target.value)}>
-                  <option value="">Tanpa filter company</option>
+                  <option value="">Pilih perusahaan aktif</option>
                   {companies.map((company) => <option key={company.id} value={String(company.id)}>{company.name}</option>)}
                 </select>
               </label>
@@ -453,7 +460,7 @@ function WellnessHistoryImport() {
 
             <div className="rounded-3xl border border-blue-100 bg-blue-50 p-4">
               <div className="text-sm font-black text-blue-950">Filter pencocokan peserta</div>
-              <div className="mt-2 text-xs font-bold leading-5 text-blue-700">Pilih Kelompok dan Group supaya KODE peserta dicocokkan hanya ke peserta di struktur tersebut. Ini membantu mencegah history baseline masuk ke peserta yang salah bila ada KODE mirip/duplikat antar program.</div>
+              <div className="mt-2 text-xs font-bold leading-5 text-blue-700">Pencocokan peserta menggunakan ID perusahaan dan KODE karyawan. Kelompok dan Group opsional, tetapi harus berada di perusahaan yang dipilih.</div>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
                 <label className="grid gap-2 text-xs font-black text-blue-900">
                   Kelompok
@@ -504,7 +511,7 @@ function WellnessHistoryImport() {
               <button type="button" disabled={!file || mappingLoading || loading} onClick={autoMapping} className="rounded-2xl bg-emerald-600 px-4 py-4 text-sm font-black text-white shadow-sm disabled:opacity-60">
                 {mappingLoading ? "Auto mapping..." : "Auto Mapping"}
               </button>
-              <button disabled={loading} className="rounded-2xl bg-blue-600 px-4 py-4 text-sm font-black text-white shadow-sm disabled:opacity-60">
+              <button disabled={loading || !companyId} className="rounded-2xl bg-blue-600 px-4 py-4 text-sm font-black text-white shadow-sm disabled:opacity-60">
                 {loading ? "Mengimport..." : "Import History MCU"}
               </button>
             </div>

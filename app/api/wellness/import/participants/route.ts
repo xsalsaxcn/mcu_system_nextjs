@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { fail, ok } from "@/lib/server/response";
 import { canManageWellness } from "@/lib/wellness/auth";
+import { validateCompanyScope } from "@/lib/wellness/companyOnboarding";
 import { calculateBmi } from "@/lib/wellness/bmi";
 import { classifyWellnessRisk } from "@/lib/wellness/riskRules";
 
@@ -164,31 +165,17 @@ async function getOrCreateGroup(supabase: any, name: string) {
   return data.id;
 }
 
-async function maybeGetOrCreateCompany(supabase: any, companyId: any, companyName: string) {
-  const id = toNumber(companyId);
-  if (id) return id;
+async function findConfiguredCompany(supabase: any, companyId: any, companyName: string) {
+  if (String(companyId ?? "").trim()) {
+    const raw = String(companyId).trim();
+    return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
+  }
   const name = clean(companyName);
   if (!name) return null;
-
-  try {
-    const { data: existing, error: selectError } = await supabase
-      .from("wellness_companies")
-      .select("id")
-      .eq("name", name)
-      .maybeSingle();
-    if (selectError) throw selectError;
-    if (existing?.id) return existing.id;
-
-    const { data, error } = await supabase
-      .from("wellness_companies")
-      .insert({ name, is_active: 1 })
-      .select("id")
-      .single();
-    if (error) throw error;
-    return data.id;
-  } catch {
-    return null;
-  }
+  // Backward compatibility for clients supplying an existing exact company name.
+  const { data, error } = await supabase.from("wellness_companies").select("id").eq("name", name).maybeSingle();
+  if (error) throw error;
+  return data?.id || null;
 }
 
 async function findExistingParticipantScoped(
@@ -322,7 +309,7 @@ export async function POST(req: NextRequest) {
     const headers = rows[headerRowIndex] || [];
     const dataRows = rows.slice(headerRowIndex + 1);
     const supabase = getSupabaseAdmin();
-    const companyId = await maybeGetOrCreateCompany(
+    const companyId = await findConfiguredCompany(
       supabase,
       requestedCompanyId,
       companyName,
@@ -330,10 +317,12 @@ export async function POST(req: NextRequest) {
 
     if (!companyId) {
       return fail(
-        "Perusahaan tujuan wajib dipilih sebelum import peserta.",
+        "Perusahaan tujuan belum terdaftar. Tambahkan melalui Admin atau Setting Wellness terlebih dahulu.",
         400,
       );
     }
+    const scopeError = await validateCompanyScope(supabase, companyId, requestedKelompokId, requestedGroupUnitId);
+    if (scopeError) return fail(scopeError, 400);
 
     const defaultGroupId = await getOrCreateGroup(
       supabase,

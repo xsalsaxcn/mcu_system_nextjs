@@ -5,6 +5,7 @@ import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { canManageWellness } from "@/lib/wellness/auth";
+import { validateCompanyScope } from "@/lib/wellness/companyOnboarding";
 import { calculateBmi } from "@/lib/wellness/bmi";
 import { classifyWellnessRisk } from "@/lib/wellness/riskRules";
 
@@ -323,6 +324,8 @@ export async function POST(req: NextRequest) {
     const headers = rows[headerRowIndex] || [];
     const dataRows = rows.slice(headerRowIndex + 1);
     const supabase = getSupabaseAdmin();
+    const scopeError = await validateCompanyScope(supabase, form.get("company_id"), form.get("kelompok_id"), form.get("group_unit_id"));
+    if (scopeError) return fail(scopeError, 400);
 
     let inserted = 0;
     let updatedBaseline = 0;
