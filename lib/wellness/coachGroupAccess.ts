@@ -96,6 +96,8 @@ function assignmentMatchesCompany(
   );
   const assignmentCompany = groupUnitCompanyId(assignmentUnit);
 
+  const explicitScope = clean(assignment?.onboarding_company_id);
+  if (explicitScope) return participantCompany === explicitScope && assignmentCompany === explicitScope;
   return !participantCompany || !assignmentCompany ||
     participantCompany === assignmentCompany;
 }
@@ -113,10 +115,26 @@ export function matchingCoachAssignment(
   groupUnitMap: CoachGroupUnitMap,
 ) {
   const scopeIds = participantScopeIds(row, groupUnitMap);
+  // New explicit-company assignments must use canonical group/kelompok IDs
+  // within the same company. Legacy name or global group IDs never grant access.
+  const explicitUnit = clean(row?.wellness_group_unit_id || row?.group_unit_id || row?.wellness_kelompok_id);
+  const explicitIds = explicitUnit ? unitAncestors(explicitUnit, groupUnitMap) : [];
+  const explicitChainMatches = (companyId: string) =>
+    explicitIds.length > 0 && explicitIds.every((id) => groupUnitCompanyId(groupUnitMap.get(id)) === companyId);
+  const matchesScoped = (assignment: any) => {
+    const companyId = clean(assignment?.onboarding_company_id);
+    if (!companyId) return false;
+    return assignmentMatchesCompany(row, assignment, groupUnitMap) &&
+      explicitChainMatches(companyId) &&
+      explicitIds.includes(clean(assignment?.wellness_group_unit_id));
+  };
 
+  // Keep original iteration priority for legacy assignments, even if the old
+  // participant scope resolver chose a different legacy group ID.
   if (scopeIds.length > 0) {
     return (
       (assignments || []).find((assignment: any) => {
+        if (clean(assignment?.onboarding_company_id)) return matchesScoped(assignment);
         const assignmentId = clean(assignment?.wellness_group_unit_id);
         return Boolean(
           assignmentId &&
@@ -128,10 +146,10 @@ export function matchingCoachAssignment(
   }
 
   const names = fallbackParticipantGroupNames(row);
-  if (names.length === 0) return null;
-
   return (
     (assignments || []).find((assignment: any) => {
+      if (clean(assignment?.onboarding_company_id)) return matchesScoped(assignment);
+      if (names.length === 0) return false;
       const assignmentName = normalizedName(assignment?.group_name);
       return Boolean(
         assignmentName &&

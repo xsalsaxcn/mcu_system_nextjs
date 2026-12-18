@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import crypto from "crypto";
 import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
@@ -40,201 +41,23 @@ function isEnabled(value: any) {
   return value === true || value === 1 || value === "1" || value === "true";
 }
 
-function activeValue(value: any) {
-  return [
-    true,
-    1,
-    "1",
-    "true",
-    "aktif",
-    "active",
-  ].includes(
-    typeof value === "string"
-      ? value.toLowerCase()
-      : value,
-  );
+// WELLNESS_OPTIONAL_COMPANY_COACH_V1
+class InvalidCoachScopeId extends Error {}
+function optionalId(value: unknown) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    throw new InvalidCoachScopeId("ID perusahaan, kelompok, atau Coach tidak valid.");
+  }
+  return Number(raw);
 }
 
-async function getActiveCoach(
-  supabase: any,
-  coachUserId: number,
-) {
-  const { data, error } = await supabase
-    .from("wellness_coach_users")
-    .select("id,name,email,username,is_active")
-    .eq("id", coachUserId)
-    .maybeSingle();
-
-  if (error) throw error;
-
-  if (!data) {
-    throw new Error(
-      "Coach yang dipilih tidak ditemukan.",
-    );
-  }
-
-  if (!activeValue(data.is_active)) {
-    throw new Error(
-      "Coach yang dipilih sedang nonaktif.",
-    );
-  }
-
-  if (
-    !clean(data.name) ||
-    !clean(data.email) ||
-    !clean(data.username)
-  ) {
-    throw new Error(
-      "Akun Coach belum lengkap. Nama, email, dan username wajib tersedia.",
-    );
-  }
-
-  return data;
-}
-
-async function syncPrimaryCoachAssignment(
-  supabase: any,
-  groupUnit: any,
-  coach: any,
-) {
-  const groupUnitId = Number(
-    groupUnit?.id || 0,
-  );
-
-  const coachUserId = Number(
-    coach?.id || 0,
-  );
-
-  const groupName = clean(
-    groupUnit?.name,
-  );
-
-  if (!groupUnitId || !coachUserId) {
-    throw new Error(
-      "Kelompok atau Coach belum valid.",
-    );
-  }
-
-  const {
-    data: previousActive,
-    error: previousActiveError,
-  } = await supabase
-    .from("wellness_coach_group_assignments")
-    .select("id")
-    .eq(
-      "wellness_group_unit_id",
-      groupUnitId,
-    )
-    .eq("is_active", true);
-
-  if (previousActiveError) {
-    throw previousActiveError;
-  }
-
-  const previousActiveIds = (
-    previousActive || []
-  )
-    .map((item: any) => Number(item.id))
-    .filter(Boolean);
-
-  const {
-    data: existing,
-    error: existingError,
-  } = await supabase
-    .from("wellness_coach_group_assignments")
-    .select("id")
-    .eq(
-      "wellness_group_unit_id",
-      groupUnitId,
-    )
-    .eq(
-      "coach_user_id",
-      coachUserId,
-    )
-    .limit(1)
-    .maybeSingle();
-
-  if (existingError) {
-    throw existingError;
-  }
-
-  const {
-    error: deactivateError,
-  } = await supabase
-    .from("wellness_coach_group_assignments")
-    .update({
-      is_active: false,
-    })
-    .eq(
-      "wellness_group_unit_id",
-      groupUnitId,
-    )
-    .eq("is_active", true);
-
-  if (deactivateError) {
-    throw deactivateError;
-  }
-
-  try {
-    if (existing?.id) {
-      const {
-        data,
-        error,
-      } = await supabase
-        .from(
-          "wellness_coach_group_assignments",
-        )
-        .update({
-          group_name: groupName,
-          is_active: true,
-        })
-        .eq("id", existing.id)
-        .select("*")
-        .single();
-
-      if (error) throw error;
-
-      return data;
-    }
-
-    const {
-      data,
-      error,
-    } = await supabase
-      .from(
-        "wellness_coach_group_assignments",
-      )
-      .insert({
-        coach_user_id: coachUserId,
-        wellness_group_unit_id:
-          groupUnitId,
-        group_name: groupName,
-        is_active: true,
-      })
-      .select("*")
-      .single();
-
-    if (error) throw error;
-
-    return data;
-  } catch (error) {
-    /*
-     * Bila assignment baru gagal,
-     * kembalikan assignment aktif sebelumnya.
-     */
-    if (previousActiveIds.length) {
-      await supabase
-        .from(
-          "wellness_coach_group_assignments",
-        )
-        .update({
-          is_active: true,
-        })
-        .in("id", previousActiveIds);
-    }
-
-    throw error;
-  }
+function coachRpcError(error: any) {
+  if (error.code === "23505") return fail("Nama kelompok, email, atau username sudah terdaftar. Tidak ada data yang diubah.", 409);
+  if (error.code === "22023") return fail(error.message || "Perusahaan, kelompok, atau Coach tidak valid.", 400);
+  if (error.code === "PGRST202" || error.code === "42883") return fail("Jalankan SQL wellness_optional_company_coach_v1.sql terlebih dahulu.", 503);
+  console.error("WELLNESS_OPTIONAL_COMPANY_COACH_V1", error.code);
+  return fail("Penyimpanan gagal. Transaksi dibatalkan, periksa struktur database Wellness.", 500);
 }
 
 async function getOrCreateGroupUnit(supabase: any, input: any) {
@@ -358,30 +181,18 @@ export async function GET(req: NextRequest) {
         .select("*")
         .order("sort_order", { ascending: true }),
 
-      supabase
-        .from("wellness_coach_users")
-        .select(
-          "id,name,email,username,is_active",
-        )
-        .order("name", { ascending: true }),
+      supabase.rpc("wellness_company_coach_scope_v1"),
     ]);
 
     if (companiesRes.error) throw companiesRes.error;
     if (groupsRes.error) throw groupsRes.error;
     if (parametersRes.error) throw parametersRes.error;
     if (miniMcuRes.error) throw miniMcuRes.error;
-    if (coachesRes.error) throw coachesRes.error;
-
-    const activeCoaches = (
-      coachesRes.data || []
-    ).filter((coach: any) => {
-      return (
-        activeValue(coach?.is_active) &&
-        clean(coach?.name) &&
-        clean(coach?.email) &&
-        clean(coach?.username)
-      );
-    });
+    // Keep read-only company/group settings available for import consumers even
+    // if the new roster migration is unavailable. Fail closed for Coach choices.
+    const coachScopeReady = !coachesRes.error && Array.isArray(coachesRes.data);
+    if (!coachScopeReady) console.error("WELLNESS_COACH_SCOPE_UNAVAILABLE_V1", coachesRes.error?.code);
+    const activeCoaches = coachScopeReady ? coachesRes.data : [];
 
     return ok({
       companies: companiesRes.data || [],
@@ -389,6 +200,8 @@ export async function GET(req: NextRequest) {
       programParameters: parametersRes.data || [],
       miniMcuParameters: miniMcuRes.data || [],
       coaches: activeCoaches,
+      coachScopeReady,
+      canManageCoachAccounts: canCreateWellnessCompany(user.role),
       defaults: {
         mainParameters: MAIN_PARAMETERS,
         miniMcuParameters: MINI_MCU_PARAMETERS,
@@ -431,47 +244,46 @@ export async function POST(req: NextRequest) {
       return ok({ company });
     }
 
-    if (action === "add_kelompok") {
-      const coachUserId = toNumber(
-        body.coachUserId ||
-          body.coach_user_id,
-      );
-
-      if (!coachUserId) {
-        return fail(
-          "Pilih Coach penanggung jawab.",
-          400,
-        );
+    if (action === "add_company_coach") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat membuat akun Coach.", 403);
+      const companyId = optionalId(body.companyId);
+      const name = clean(body.name).replace(/\s+/g, " ");
+      const email = clean(body.email).toLowerCase();
+      const username = clean(body.username).toLowerCase();
+      if (!companyId || name.length < 2 || name.length > 160 || email.length > 254 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^[a-z0-9._-]{3,40}$/.test(username)) {
+        return fail("Isi perusahaan, nama, email valid, dan username (3–40 karakter huruf kecil/angka/._-).", 400);
       }
-
-      const coach = await getActiveCoach(
-        supabase,
-        coachUserId,
-      );
-
-      const groupUnit =
-        await getOrCreateGroupUnit(
-          supabase,
-          {
-            ...body,
-            unitType: "kelompok",
-            parentId: null,
-            coachName: coach.name,
-          },
-        );
-
-      const assignment =
-        await syncPrimaryCoachAssignment(
-          supabase,
-          groupUnit,
-          coach,
-        );
-
-      return ok({
-        groupUnit,
-        coach,
-        assignment,
+      const { data: coach, error } = await supabase.rpc("wellness_create_company_coach_v1", {
+        p_company_id: companyId, p_name: name, p_email: email, p_username: username,
+        p_access_code: crypto.randomBytes(6).toString("hex").toUpperCase(),
       });
+      if (error) return coachRpcError(error);
+      if (!coach?.id) return fail("Akun belum terkonfirmasi. Refresh daftar Coach sebelum mencoba lagi.", 502);
+      return ok({ coach });
+    }
+
+    if (action === "add_kelompok" || action === "assign_kelompok_coach") {
+      const isAssignment = action === "assign_kelompok_coach";
+      if (isAssignment && !canCreateWellnessCompany(user.role)) {
+        return fail("Hanya Administrator yang dapat mengubah penugasan Coach.", 403);
+      }
+      const companyId = optionalId(body.companyId ?? body.company_id);
+      const coachUserId = optionalId(body.coachUserId ?? body.coach_user_id);
+      const kelompokId = isAssignment ? optionalId(body.kelompokId) : null;
+      const name = clean(body.name);
+      if (!companyId || (isAssignment ? !kelompokId || !coachUserId : !name || name.length > 160)) {
+        return fail("Perusahaan dan kelompok wajib valid. Coach opsional untuk kelompok baru.", 400);
+      }
+      // RPC checks company association and writes group + assignment atomically.
+      // A blank Coach never resets any existing assignment.
+      const { data, error } = await supabase.rpc("wellness_save_kelompok_optional_coach_v1", {
+        p_company_id: companyId, p_name: name, p_coach_user_id: coachUserId,
+        p_kelompok_id: kelompokId,
+      });
+      if (error) return coachRpcError(error);
+      if (!data?.groupUnit?.id) return fail("Kelompok belum terkonfirmasi. Refresh daftar sebelum mencoba lagi.", 502);
+      return ok(data);
     }
 
     if (action === "add_group") {
@@ -490,6 +302,7 @@ export async function POST(req: NextRequest) {
 
     return fail("Action setting Wellness tidak dikenal.");
   } catch (error: any) {
+    if (error instanceof InvalidCoachScopeId) return fail(error.message, 400);
     return fail(error?.message || "Gagal menyimpan setting Wellness. Jalankan sql/wellness_settings_v350.sql terlebih dahulu.", 500);
   }
 }

@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { postSupportWebhook } from "@/lib/wellness/supportServer";
+import { buildCoachGroupUnitMap, matchingCoachAssignment } from "@/lib/wellness/coachGroupAccess";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -74,27 +75,33 @@ function participantGroupIds(row: any) {
     .filter(Boolean);
 }
 
-function matchingAssignment(
+async function matchingAssignment(
+  supabase: any,
   participant: any,
   assignments: any[],
 ) {
-  const ids =
-    participantGroupIds(participant);
+  const ids = participantGroupIds(participant);
+  const companyId = asNumber(participant?.wellness_company_id || participant?.company_id);
+  // For a participant with a known company, only group units inside that
+  // company are eligible. Prevent legacy group_id collisions across entities.
+  let units = buildCoachGroupUnitMap([]);
+  if (companyId > 0 && (assignments || []).some((item: any) =>
+    ids.includes(clean(item?.wellness_group_unit_id)) ||
+    asNumber(item?.onboarding_company_id) === companyId)) {
+    const { data, error } = await supabase.from("wellness_group_units")
+      .select("id,company_id,parent_id").eq("company_id", companyId);
+    if (error) throw error;
+    units = buildCoachGroupUnitMap(data || []);
+  }
 
-  return (
-    (assignments || []).find(
-      (item: any) => {
-        const id = clean(
-          item?.wellness_group_unit_id,
-        );
-
-        return Boolean(
-          id &&
-          ids.includes(id),
-        );
-      },
-    ) || null
-  );
+  return (assignments || []).find((item: any) => {
+    const id = clean(item?.wellness_group_unit_id);
+    const scope = clean(item?.onboarding_company_id);
+    if (scope) return Boolean(matchingCoachAssignment(participant, [item], units));
+    if (!id || !ids.includes(id)) return false;
+    // Preserve legacy unscoped matching only for genuinely unscoped participants.
+    return companyId > 0 ? units.has(id) : true;
+  }) || null;
 }
 
 function participantGroupName(row: any) {
@@ -122,7 +129,7 @@ async function assignedCoachProfile(supabase: any, participantId: number) {
     .select("*")
     .eq("is_active", true)
     .limit(1000);
-  const assignment = matchingAssignment(participant, assignments || []);
+  const assignment = await matchingAssignment(supabase, participant, assignments || []);
   if (!assignment?.coach_user_id) return null;
 
   const { data: coach } = await supabase
@@ -330,7 +337,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const assignment = matchingAssignment(participant, assignments || []);
+      const assignment = await matchingAssignment(supabase, participant, assignments || []);
       if (!assignment?.coach_user_id) {
         return NextResponse.json(
           {

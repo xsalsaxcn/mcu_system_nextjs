@@ -55,6 +55,13 @@ function WellnessSettings() {
   const [companyName, setCompanyName] = useState("");
   const [kelompokName, setKelompokName] = useState("");
   const [selectedCoachId, setSelectedCoachId] = useState("");
+  const [canManageCoachAccounts, setCanManageCoachAccounts] = useState(false);
+  const [coachScopeReady, setCoachScopeReady] = useState(false);
+  const [showAddCoach, setShowAddCoach] = useState(false);
+  const [newCoachName, setNewCoachName] = useState("");
+  const [newCoachEmail, setNewCoachEmail] = useState("");
+  const [newCoachUsername, setNewCoachUsername] = useState("");
+  const [editingKelompokId, setEditingKelompokId] = useState("");
   const [groupName, setGroupName] = useState("");
   const [parentKelompokId, setParentKelompokId] = useState("");
   const [message, setMessage] = useState("Setting Wellness hanya menyimpan tabel wellness_* dan tidak menyentuh MCU/CAPASKA/Vaksinasi.");
@@ -71,6 +78,8 @@ function WellnessSettings() {
       setCompanies(json.companies || []);
       setGroupUnits(json.groupUnits || []);
       setCoaches(json.coaches || []);
+      setCanManageCoachAccounts(Boolean(json.canManageCoachAccounts));
+      setCoachScopeReady(Boolean(json.coachScopeReady));
       setProgramParameters(json.programParameters || []);
       setMiniMcuParameters(json.miniMcuParameters || []);
       setDefaultMain(json.defaults?.mainParameters || FALLBACK_MAIN_PARAMETERS);
@@ -92,15 +101,12 @@ function WellnessSettings() {
 
   const selectedCompany = useMemo(() => companies.find((item) => String(item.id) === String(selectedCompanyId)), [companies, selectedCompanyId]);
 
-  const selectedCoach = useMemo(
-    () =>
-      coaches.find(
-        (item) =>
-          String(item.id) ===
-          String(selectedCoachId),
-      ),
-    [coaches, selectedCoachId],
+  const companyCoaches = useMemo(
+    () => coaches.filter((coach) => Array.isArray(coach.company_ids) &&
+      coach.company_ids.some((id: any) => String(id) === selectedCompanyId)),
+    [coaches, selectedCompanyId],
   );
+  const selectedCoach = companyCoaches.find((coach) => String(coach.id) === selectedCoachId);
 
   const kelompokList = useMemo(() => groupUnits.filter((item) => String(item.company_id) === String(selectedCompanyId) && item.unit_type === "kelompok"), [groupUnits, selectedCompanyId]);
   const childGroupList = useMemo(() => groupUnits.filter((item) => String(item.company_id) === String(selectedCompanyId) && item.unit_type === "group"), [groupUnits, selectedCompanyId]);
@@ -144,41 +150,81 @@ function WellnessSettings() {
       setSelectedCompanyId(String(json.company.id));
       setCompanyName("");
       setParentKelompokId("");
-      setSelectedCoachId("");
-      setMessage("Perusahaan baru siap. Tambahkan kelompok dan Coach, lalu import peserta.");
+      resetCoachDraft();
+      setMessage("Perusahaan baru siap. Tambahkan kelompok; Coach opsional.");
+
+    }
+  }
+
+  function resetCoachDraft() {
+    setSelectedCoachId("");
+    setEditingKelompokId("");
+    setKelompokName("");
+    setShowAddCoach(false);
+    setNewCoachName("");
+    setNewCoachEmail("");
+    setNewCoachUsername("");
+  }
+
+  async function addCompanyCoach() {
+    if (loading || !selectedCompanyId || !canManageCoachAccounts || !coachScopeReady) return;
+    if (!newCoachName.trim() || !newCoachEmail.trim() || !newCoachUsername.trim()) {
+      setMessage("Nama, email, dan username Coach wajib diisi.");
+      return;
+    }
+    const json = await post({
+      action: "add_company_coach",
+      companyId: selectedCompanyId,
+      name: newCoachName,
+      email: newCoachEmail,
+      username: newCoachUsername,
+    }, "Coach khusus perusahaan berhasil dibuat.");
+    if (json?.coach?.id) {
+      setCoaches((rows) => [...rows.filter((row) => String(row.id) !== String(json.coach.id)), json.coach]);
+      setSelectedCoachId(String(json.coach.id));
+      setShowAddCoach(false);
+      setNewCoachName("");
+      setNewCoachEmail("");
+      setNewCoachUsername("");
+      setMessage("Coach dibuat dan dipilih. Simpan kelompok untuk menetapkan penugasan.");
     }
   }
 
   async function addKelompok(event: React.FormEvent) {
     event.preventDefault();
-
-    if (!selectedCoachId) {
-      setMessage(
-        "Pilih Coach penanggung jawab terlebih dahulu.",
-      );
+    if (loading || !selectedCompanyId || !kelompokName.trim() || !coachScopeReady) return;
+    if (selectedCoachId && !selectedCoach) {
+      setMessage("Coach bukan bagian dari perusahaan ini.");
       return;
     }
-
-    const json = await post(
-      {
-        action: "add_kelompok",
-        companyId: selectedCompanyId,
-        name: kelompokName,
-        coachUserId: selectedCoachId,
-        coachName:
-          selectedCoach?.name || "",
-      },
-      "Kelompok dan Coach penanggung jawab berhasil disimpan.",
-    );
-
-    if (json?.groupUnit?.id) {
-      setParentKelompokId(
-        String(json.groupUnit.id),
-      );
-
-      setKelompokName("");
-      setSelectedCoachId("");
+    if (editingKelompokId && !selectedCoachId) {
+      setMessage("Pilih Coach untuk kelompok yang sudah ada. Coach lama tidak dilepas otomatis.");
+      return;
     }
+    if (showAddCoach) {
+      setMessage("Simpan atau batalkan form Add Coach terlebih dahulu.");
+      return;
+    }
+    const json = await post({
+      action: editingKelompokId ? "assign_kelompok_coach" : "add_kelompok",
+      companyId: selectedCompanyId, name: kelompokName,
+      coachUserId: selectedCoachId || null,
+      ...(editingKelompokId ? { kelompokId: editingKelompokId } : {}),
+    }, selectedCoachId ? "Kelompok dan Coach berhasil disimpan." : "Kelompok tanpa Coach berhasil dibuat.");
+    if (json?.groupUnit?.id) {
+      setParentKelompokId(String(json.groupUnit.id));
+      resetCoachDraft();
+      setMessage(json.coach ? "Kelompok dan Coach berhasil disimpan." : "Kelompok tanpa Coach berhasil dibuat. Coach dapat ditetapkan kemudian.");
+    }
+  }
+
+  function editKelompokCoach(kelompok: any) {
+    if (!canManageCoachAccounts || loading || !coachScopeReady) return;
+    if (String(kelompok.company_id) !== selectedCompanyId) return;
+    resetCoachDraft();
+    setEditingKelompokId(String(kelompok.id));
+    setKelompokName(kelompok.name);
+    window.requestAnimationFrame(() => document.getElementById("kelompok-coach-form")?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
 
   async function addGroup(event: React.FormEvent) {
@@ -236,10 +282,11 @@ function WellnessSettings() {
 
           <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="text-xl font-black text-slate-900">Pilih Entity Aktif</div>
-            <select className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" value={selectedCompanyId} onChange={(e) => {
+            <select className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" value={selectedCompanyId} disabled={loading} onChange={(e) => {
               setSelectedCompanyId(e.target.value);
               setParentKelompokId("");
-              setSelectedCoachId("");
+              setGroupName("");
+              resetCoachDraft();
             }}>
               <option value="">Pilih perusahaan</option>
               {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
@@ -247,54 +294,39 @@ function WellnessSettings() {
             <div className="mt-3 rounded-2xl bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800">Aktif: {selectedCompany?.name || "Belum dipilih"}</div>
           </div>
 
-          <form onSubmit={addKelompok} className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="text-xl font-black text-slate-900">2. Add Kelompok</div>
-            <input className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold" placeholder="Nama kelompok" value={kelompokName} onChange={(e) => setKelompokName(e.target.value)} />
-            <select
-              className="mt-3 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold"
-              value={selectedCoachId}
-              onChange={(event) =>
-                setSelectedCoachId(
-                  event.target.value,
-                )
-              }
-            >
-              <option value="">
-                Pilih Coach penanggung jawab
-              </option>
-
-              {coaches.map((coach) => (
-                <option
-                  key={coach.id}
-                  value={coach.id}
-                >
-                  {coach.name}
-                  {" — "}
-                  {coach.email}
-                  {coach.username
-                    ? ` (@${coach.username})`
-                    : ""}
-                </option>
-              ))}
+          <form id="kelompok-coach-form" onSubmit={addKelompok} className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xl font-black text-slate-900">{editingKelompokId ? "Atur Coach Kelompok" : "2. Add Kelompok"}</div>
+              {editingKelompokId ? <button type="button" disabled={loading} onClick={resetCoachDraft} className="text-xs font-bold text-slate-600">Batal</button> : null}
+            </div>
+            <input disabled={!!editingKelompokId || loading} className="mt-4 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-bold disabled:bg-slate-100" placeholder="Nama kelompok" maxLength={160} value={kelompokName} onChange={(e) => setKelompokName(e.target.value)} />
+            <label className="mt-4 block text-xs font-black text-slate-700">Coach penanggung jawab {editingKelompokId ? "" : "(opsional)"}</label>
+            {!coachScopeReady && !loading ? <p role="alert" className="mt-2 text-xs font-bold text-amber-800">Roster Coach belum siap. Hubungi Administrator untuk setup SQL; data perusahaan tidak diubah.</p> : null}
+            <select disabled={loading || !selectedCompanyId || !coachScopeReady} className="mt-2 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold"
+              value={selectedCoachId} onChange={(event) => setSelectedCoachId(event.target.value)}>
+              <option value="">{editingKelompokId ? "Pilih Coach" : "Tanpa Coach"}</option>
+              {companyCoaches.map((coach) => <option key={coach.id} value={coach.id}>
+                {coach.name} — {coach.email} (@{coach.username})
+              </option>)}
             </select>
-
-            {!coaches.length ? (
-              <div className="mt-2 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-bold leading-5 text-amber-800">
-                Belum ada Coach aktif dengan email
-                dan username lengkap. Tambahkan
-                melalui Admin → User → Coach.
+            {selectedCompanyId && coachScopeReady && !companyCoaches.length ? <p className="mt-2 text-xs font-medium text-slate-500">Belum ada Coach untuk perusahaan ini.</p> : null}
+            {canManageCoachAccounts && coachScopeReady && selectedCompanyId ? (
+              <button type="button" disabled={loading} onClick={() => setShowAddCoach(!showAddCoach)} className="mt-3 w-full rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-black text-blue-700 disabled:opacity-50">
+                {showAddCoach ? "Tutup form Add Coach" : "+ Add Coach (opsional)"}
+              </button>
+            ) : null}
+            {showAddCoach && canManageCoachAccounts && coachScopeReady && selectedCompanyId ? (
+              <div className="mt-3 space-y-2 rounded-2xl border border-blue-100 bg-slate-50 p-3">
+                <p className="text-xs font-bold text-blue-800">Coach khusus {selectedCompany?.name}</p>
+                <label className="block text-xs font-bold text-slate-700">Nama Coach<input disabled={loading} maxLength={160} className="mt-1 w-full rounded-xl border bg-white px-3 py-2" value={newCoachName} onChange={(e) => setNewCoachName(e.target.value)} /></label>
+                <label className="block text-xs font-bold text-slate-700">Email<input disabled={loading} type="email" maxLength={254} className="mt-1 w-full rounded-xl border bg-white px-3 py-2" value={newCoachEmail} onChange={(e) => setNewCoachEmail(e.target.value)} /></label>
+                <label className="block text-xs font-bold text-slate-700">Username<input disabled={loading} maxLength={40} className="mt-1 w-full rounded-xl border bg-white px-3 py-2" placeholder="coach.baru" value={newCoachUsername} onChange={(e) => setNewCoachUsername(e.target.value)} /></label>
+                <button type="button" disabled={loading || !newCoachName.trim() || !newCoachEmail.trim() || !newCoachUsername.trim()} onClick={addCompanyCoach} className="w-full rounded-xl bg-blue-700 px-3 py-2 text-sm font-black text-white disabled:opacity-50">Simpan Coach</button>
               </div>
             ) : null}
-            <button
-              disabled={
-                loading ||
-                !selectedCompanyId ||
-                !kelompokName.trim() ||
-                !selectedCoachId
-              }
-              className="mt-3 w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black text-white disabled:opacity-60"
-            >
-              Tambah Kelompok
+            <button disabled={loading || !selectedCompanyId || !coachScopeReady || !kelompokName.trim() || !!(editingKelompokId && !selectedCoachId) || showAddCoach}
+              className="mt-3 w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black text-white disabled:opacity-60">
+              {editingKelompokId ? "Simpan Penugasan Coach" : "Tambah Kelompok"}
             </button>
           </form>
 
@@ -324,7 +356,10 @@ function WellnessSettings() {
                 return (
                   <div key={kelompok.id} className="rounded-3xl border border-slate-200 bg-slate-50 p-4">
                     <div className="text-sm font-black text-slate-950">{kelompok.name}</div>
-                    <div className="mt-1 text-xs font-bold text-blue-700">Coach: {kelompok.coach_name || "-"}</div>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-blue-700">Coach: {kelompok.coach_name || "Tanpa Coach"}</span>
+                      {canManageCoachAccounts && coachScopeReady ? <button type="button" disabled={loading} onClick={() => editKelompokCoach(kelompok)} className="rounded-xl border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-bold text-blue-700">{kelompok.coach_name ? "Atur Coach" : "+ Tetapkan Coach"}</button> : null}
+                    </div>
                     <div className="mt-3 space-y-2">
                       {children.length ? children.map((group) => <div key={group.id} className="rounded-2xl bg-white px-3 py-2 text-xs font-black text-slate-700 shadow-sm">{group.name}</div>) : <div className="rounded-2xl bg-white px-3 py-2 text-xs font-bold text-slate-400">Belum ada group</div>}
                     </div>
