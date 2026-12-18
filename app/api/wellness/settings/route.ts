@@ -227,6 +227,37 @@ export async function POST(req: NextRequest) {
     const action = clean(body.action);
     const supabase = getSupabaseAdmin();
 
+    // WELLNESS_GROUP_STRUCTURE_MANAGE_V1 — admin-only, exact company/unit/old-name scope.
+    if (action === "rename_group_unit" || action === "delete_group_unit") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengubah struktur kelompok/group.", 403);
+      const companyId = optionalId(body.companyId);
+      const unitId = optionalId(body.unitId);
+      const unitType = clean(body.unitType);
+      const expectedName = typeof body.expectedName === "string" ? body.expectedName : null;
+      const rename = action === "rename_group_unit";
+      const name = rename ? normalizeCompanyName(body.name) : null;
+      if (!companyId || !unitId || !["kelompok", "group"].includes(unitType) || expectedName === null ||
+          (rename && (!name || name.length > 160 || /[\x00-\x1f\x7f]/.test(name)))) {
+        return fail("Data kelompok/group tidak valid. Refresh halaman dan coba lagi.", 400);
+      }
+      const { data, error } = await supabase.rpc("wellness_manage_group_structure_v1", {
+        p_company_id: companyId, p_unit_id: unitId, p_action: rename ? "rename" : "delete",
+        p_unit_type: unitType, p_expected_name: expectedName, p_new_name: name,
+      });
+      if (error) {
+        if (["23503", "23505"].includes(error.code)) return fail(error.message || "Struktur masih digunakan atau nama duplikat.", 409);
+        if (error.code === "22023") return fail(error.message || "Struktur tidak valid.", 400);
+        if (["55P03","40P01","57014"].includes(error.code)) return fail("Database sedang digunakan untuk operasi lain. Coba lagi setelah proses selesai; tidak ada perubahan.", 409);
+        if (["PGRST202","42883"].includes(error.code)) return fail("Fitur edit/hapus belum aktif. Administrator perlu menjalankan SQL struktur Wellness.", 503);
+        console.error("WELLNESS_GROUP_STRUCTURE_MANAGE_V1", error.code);
+        return fail("Perubahan dibatalkan. Hubungi Administrator untuk audit struktur dan izin database.", 500);
+      }
+      if (rename ? String(data?.groupUnit?.id) !== String(unitId) : String(data?.deletedId) !== String(unitId)) {
+        return fail("Status perubahan belum terkonfirmasi. Refresh halaman sebelum mencoba lagi.", 502);
+      }
+      return ok(data);
+    }
+
     if (action === "save_registration_policy") {
       if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengatur pendaftaran.", 403);
       const companyId = optionalId(body.companyId);

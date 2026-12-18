@@ -68,6 +68,9 @@ function WellnessSettings() {
   const [parentKelompokId, setParentKelompokId] = useState("");
   const [message, setMessage] = useState("Setting Wellness hanya menyimpan tabel wellness_* dan tidak menyentuh MCU/CAPASKA/Vaksinasi.");
   const [loading, setLoading] = useState(false);
+  const [editingStructure, setEditingStructure] = useState<any>(null);
+  const [structureName, setStructureName] = useState("");
+  const [structureMessage, setStructureMessage] = useState("");
 
   async function load() {
     setLoading(true);
@@ -126,7 +129,7 @@ function WellnessSettings() {
   const mainParams = mergedParameters(defaultMain, programParameters);
   const miniParams = mergedParameters(defaultMini, miniMcuParameters);
 
-  async function post(body: any, successMessage: string) {
+  async function post(body: any, successMessage: string, onError?: (message: string) => void) {
     setLoading(true);
     try {
       const json = await fetch("/api/wellness/settings", {
@@ -136,14 +139,18 @@ function WellnessSettings() {
       }).then((r) => r.json());
 
       if (!json.ok) {
-        setMessage(json.message || "Gagal menyimpan setting Wellness.");
+        const errorMessage = json.message || "Gagal menyimpan setting Wellness.";
+        setMessage(errorMessage);
+        onError?.(errorMessage);
         return null;
       }
       setMessage(successMessage);
       await load();
       return json;
     } catch (error: any) {
-      setMessage(error?.message || "Gagal menyimpan setting Wellness.");
+      const errorMessage = error?.message || "Gagal menyimpan setting Wellness.";
+      setMessage(errorMessage);
+      onError?.(errorMessage);
       return null;
     } finally {
       setLoading(false);
@@ -157,6 +164,9 @@ function WellnessSettings() {
       setSelectedCompanyId(String(json.company.id));
       setCompanyName("");
       setParentKelompokId("");
+      setEditingStructure(null);
+      setStructureMessage("");
+      setStructureName("");
       resetCoachDraft();
       setMessage("Perusahaan baru siap. Tambahkan kelompok; Coach opsional.");
 
@@ -234,6 +244,60 @@ function WellnessSettings() {
     window.requestAnimationFrame(() => document.getElementById("kelompok-coach-form")?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
 
+  function beginStructureEdit(unit: any) {
+    if (loading || !canManageCoachAccounts || String(unit.company_id) !== selectedCompanyId) return;
+    setEditingStructure(unit);
+    setStructureName(unit.name || "");
+    setStructureMessage("");
+  }
+
+  async function saveStructureName(event: React.FormEvent) {
+    event.preventDefault();
+    const unit = editingStructure;
+    if (!unit || loading || !canManageCoachAccounts || String(unit.company_id) !== selectedCompanyId || !structureName.trim()) return;
+    setStructureMessage("");
+    const json = await post({
+      action: "rename_group_unit", companyId: selectedCompanyId, unitId: String(unit.id),
+      unitType: unit.unit_type, expectedName: unit.name, name: structureName,
+    }, "Nama struktur berhasil disimpan.", setStructureMessage);
+    if (json?.groupUnit?.id) {
+      setEditingStructure(null);
+      setStructureName("");
+      if (editingKelompokId === String(unit.id)) setKelompokName(json.groupUnit.name);
+      setStructureMessage("Nama berhasil diperbarui. ID dan relasi yang ada tetap.");
+    }
+  }
+
+  async function deleteStructure(unit: any) {
+    if (loading || !canManageCoachAccounts || String(unit.company_id) !== selectedCompanyId) return;
+    const label = unit.unit_type === "kelompok" ? "Kelompok" : "Group";
+    if (!window.confirm(`Hapus ${label} "${unit.name}" dari ${selectedCompany?.name || "perusahaan ini"}? Sistem akan menolak jika struktur masih digunakan. Penghapusan yang berhasil tidak dapat dibatalkan.`)) return;
+    setStructureMessage("");
+    const json = await post({
+      action: "delete_group_unit", companyId: selectedCompanyId, unitId: String(unit.id),
+      unitType: unit.unit_type, expectedName: unit.name,
+    }, "Struktur berhasil dihapus.", setStructureMessage);
+    if (String(json?.deletedId) === String(unit.id)) {
+      if (parentKelompokId === String(unit.id)) setParentKelompokId("");
+      if (editingKelompokId === String(unit.id)) resetCoachDraft();
+      if (String(editingStructure?.id) === String(unit.id)) { setEditingStructure(null); setStructureName(""); }
+      setStructureMessage(`${label} berhasil dihapus. Tidak ada peserta atau relasi yang dihapus.`);
+    }
+  }
+
+  function structureActions(unit: any) {
+    if (!canManageCoachAccounts) return null;
+    const hasChildren = groupUnits.some(row => String(row.parent_id || "") === String(unit.id));
+    const isPolicyTarget = registrationPolicies.some(row => String(row.kelompok_id || "") === String(unit.id) || String(row.group_unit_id || "") === String(unit.id));
+    const deleteBlocked = loading || !registrationReady || hasChildren || isPolicyTarget || Boolean(unit.coach_name || unit.coach_contact);
+    const deleteHint = hasChildren ? "Masih memiliki struktur turunan" : isPolicyTarget ? "Masih menjadi tujuan pendaftaran" : unit.coach_name || unit.coach_contact ? "Masih terhubung ke Coach" : "Hapus struktur kosong";
+    return <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" disabled={loading || !registrationReady} onClick={() => beginStructureEdit(unit)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 disabled:opacity-40">Edit</button>
+      <button type="button" disabled={deleteBlocked} title={deleteHint} onClick={() => deleteStructure(unit)} className="rounded-lg border border-rose-200 bg-white px-2 py-1 text-xs font-bold text-rose-700 disabled:opacity-40">Hapus</button>
+      {hasChildren || isPolicyTarget || unit.coach_name || unit.coach_contact ? <span className="text-[10px] text-slate-500">{deleteHint}</span> : null}
+    </div>;
+  }
+
   async function addGroup(event: React.FormEvent) {
     event.preventDefault();
     const json = await post({ action: "add_group", companyId: selectedCompanyId, parentId: parentKelompokId, name: groupName }, "Group di bawah kelompok berhasil disimpan.");
@@ -294,6 +358,9 @@ function WellnessSettings() {
               setSelectedCompanyId(e.target.value);
               setParentKelompokId("");
               setGroupName("");
+              setEditingStructure(null);
+              setStructureName("");
+              setStructureMessage("");
               resetCoachDraft();
             }}>
               <option value="">Pilih perusahaan</option>
@@ -365,18 +432,33 @@ function WellnessSettings() {
               </div>
               <div className="rounded-2xl bg-slate-100 px-4 py-3 text-sm font-black text-slate-700">{kelompokList.length} kelompok · {childGroupList.length} group</div>
             </div>
+            {canManageCoachAccounts && !registrationReady ? <p className="mt-3 text-xs font-bold text-amber-700">Edit/hapus belum tersedia sampai setting pendaftaran dapat dimuat.</p> : null}
+            {structureMessage ? <div role="status" className="mt-3 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700">{structureMessage}</div> : null}
+            {editingStructure && String(editingStructure.company_id) === selectedCompanyId ? <form onSubmit={saveStructureName} className="mt-4 space-y-3 rounded-2xl border border-blue-200 bg-blue-50/50 p-4">
+              <label className="block text-sm font-black text-slate-800">Edit nama {editingStructure.unit_type === "kelompok" ? "Kelompok" : "Group"} — {editingStructure.name}
+                <input autoFocus value={structureName} maxLength={160} disabled={loading} onChange={e => setStructureName(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium" />
+              </label>
+              <p className="text-xs text-slate-500">ID, perusahaan, induk dan Coach tidak berubah.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={loading || !structureName.trim()} className="rounded-xl bg-blue-700 px-4 py-2 text-xs font-black text-white disabled:opacity-50">Simpan Perubahan</button>
+                <button type="button" disabled={loading} onClick={() => {setEditingStructure(null);setStructureName("");}} className="rounded-xl border bg-white px-4 py-2 text-xs font-bold text-slate-600">Batal</button>
+              </div>
+            </form> : null}
             <div className="mt-5 grid gap-3 md:grid-cols-2">
               {kelompokList.map((kelompok) => {
                 const children = childGroupList.filter((group) => String(group.parent_id) === String(kelompok.id));
                 return (
                   <div key={kelompok.id} className="rounded-3xl border border-slate-200 bg-slate-50 p-4">
-                    <div className="text-sm font-black text-slate-950">{kelompok.name}</div>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 break-words text-sm font-black text-slate-950">{kelompok.name}</div>
+                      {structureActions(kelompok)}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-blue-700">Coach: {kelompok.coach_name || "Tanpa Coach"}</span>
                       {canManageCoachAccounts && coachScopeReady ? <button type="button" disabled={loading} onClick={() => editKelompokCoach(kelompok)} className="rounded-xl border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-bold text-blue-700">{kelompok.coach_name ? "Atur Coach" : "+ Tetapkan Coach"}</button> : null}
                     </div>
                     <div className="mt-3 space-y-2">
-                      {children.length ? children.map((group) => <div key={group.id} className="rounded-2xl bg-white px-3 py-2 text-xs font-black text-slate-700 shadow-sm">{group.name}</div>) : <div className="rounded-2xl bg-white px-3 py-2 text-xs font-bold text-slate-400">Belum ada group</div>}
+                      {children.length ? children.map((group) => <div key={group.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-3 py-2 text-xs font-black text-slate-700 shadow-sm"><span className="min-w-0 break-words">{group.name}</span>{structureActions(group)}</div>) : <div className="rounded-2xl bg-white px-3 py-2 text-xs font-bold text-slate-400">Belum ada group</div>}
                     </div>
                   </div>
                 );
@@ -439,6 +521,14 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
   const savedOpen = ready && policy?.mode === "open_domain";
   const signupPath = `/wellness/signup?company_id=${encodeURIComponent(companyId)}`;
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (kelompokId && !kelompokList.some(item => String(item.id) === kelompokId)) {
+      setKelompokId("");
+      setGroupUnitId("");
+    } else if (groupUnitId && !childGroupList.some(item => String(item.id) === groupUnitId && String(item.parent_id) === kelompokId)) {
+      setGroupUnitId("");
+    }
+  }, [kelompokId, groupUnitId, kelompokList, childGroupList]);
   return (
     <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
       <div className="text-xl font-black text-slate-900">Metode Pendaftaran Peserta</div>
