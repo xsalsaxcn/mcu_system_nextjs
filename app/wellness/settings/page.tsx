@@ -121,7 +121,7 @@ function WellnessSettings() {
 
   // Verify the actual public API, not just the inferred master status.
   const [portalRefresh, setPortalRefresh] = useState(0);
-  const [portalList, setPortalList] = useState<{ key: string; state: string; listed: boolean; marker?: string }>({ key: "", state: "loading", listed: false });
+  const [portalList, setPortalList] = useState<{ key: string; state: string; listed: boolean; marker?: string; source?: string }>({ key: "", state: "loading", listed: false });
   const portalKey = selectedCompanyId + ":" + String(selectedCompany?.name ?? "") + ":" + String(selectedCompany?.is_active);
   useEffect(() => {
     if (!selectedCompanyId) return;
@@ -134,7 +134,7 @@ function WellnessSettings() {
         const result = await response.json();
         if (!response.ok || !result.ok || !Array.isArray(result.companies)) throw new Error("list");
         if (active) setPortalList({ key: portalKey, state: "ready",
-          listed: isListedWellnessCompany(result.companies, selectedCompanyId), marker: String(result.marker || "") });
+          listed: isListedWellnessCompany(result.companies, selectedCompanyId), marker: String(result.marker || ""), source: String(result.source || "") });
       })
       .catch(() => { if (active) setPortalList({ key: portalKey, state: "error", listed: false }); })
       .finally(() => window.clearTimeout(timer));
@@ -417,7 +417,8 @@ function WellnessSettings() {
               <p className="font-black text-slate-800">Akses Portal Peserta · ID {selectedCompanyId}</p>
               <p>Status master: <strong>{isWellnessCompanyActive(selectedCompany.is_active) ? "Aktif" : isWellnessCompanyExplicitlyInactive(selectedCompany.is_active) ? "Tidak aktif" : "Status perlu diperiksa"}</strong> (is_active: {String(selectedCompany.is_active)})</p>
               <p className={portalListed ? "font-semibold text-emerald-700" : "font-semibold text-amber-800"}>Daftar login aktual: {portalListCurrent?.state === "ready" ? (portalListed ? "Tampil" : "Belum tampil") : portalListCurrent?.state === "error" ? "Gagal diperiksa" : "Memeriksa..."}</p>
-              {portalListCurrent?.state === "ready" && portalListCurrent.marker !== "WELLNESS_COMPANY_VISIBILITY_V3" ? <p className="text-amber-800">Endpoint login belum memakai versi V3. Periksa deployment Vercel.</p> : null}
+              {portalListCurrent?.state === "ready" && portalListCurrent.marker !== "WELLNESS_COMPANY_VISIBILITY_V4" ? <p className="text-amber-800">Endpoint login belum memakai versi V4. Periksa deployment Vercel.</p> : null}
+              {portalListCurrent?.state === "ready" && portalListCurrent.marker === "WELLNESS_COMPANY_VISIBILITY_V4" ? <p className={portalListCurrent.source === "rpc_v4" ? "text-emerald-700" : "text-amber-800"}>Sumber katalog: {portalListCurrent.source === "rpc_v4" ? "Database langsung (RPC V4)" : "Fallback query — RPC belum tersedia pada database Production"}</p> : null}
               {isWellnessCompanyActive(selectedCompany.is_active) && portalListCurrent?.state === "ready" && !portalListed ? <p className="text-amber-800">Master aktif tetapi API login belum menampilkan perusahaan. Periksa deployment dan database Production; jangan membuat perusahaan duplikat.</p> : null}
               {canManageCoachAccounts && isWellnessCompanyExplicitlyInactive(selectedCompany.is_active) ? <button type="button" disabled={loading} onClick={activateCompanyPortal} className="w-full rounded-xl bg-emerald-600 px-3 py-2 font-bold text-white disabled:opacity-50">Aktifkan perusahaan di portal</button> : null}
               <button type="button" disabled={loading} onClick={async () => { await load(); setPortalRefresh(v => v + 1); }} className="w-full rounded-xl border px-3 py-2 font-bold text-slate-700 disabled:opacity-50">Cek ulang status portal</button>

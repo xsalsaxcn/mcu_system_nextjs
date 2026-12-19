@@ -10,7 +10,7 @@ export function isWellnessCompanyExplicitlyInactive(value: unknown): boolean {
   return value === 0 || value === "0";
 }
 
-export const WELLNESS_COMPANY_LIST_URL = "/api/wellness/participant/companies?v=portal-v3";
+export const WELLNESS_COMPANY_LIST_URL = "/api/wellness/participant/companies?v=portal-v4";
 
 export function isListedWellnessCompany(companies: any[], companyId: unknown): boolean {
   const id = String(companyId ?? "").trim();

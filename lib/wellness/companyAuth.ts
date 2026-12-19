@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { isWellnessCompanyActive } from "@/lib/wellness/companyVisibility";
+import { readFreshCompanyCatalog } from "@/lib/wellness/companyCatalogServer";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
@@ -129,14 +130,17 @@ export async function resolveCompanyPortalContext(
     };
   }
 
-  const { data, error } = await supabase
-    .from("wellness_companies")
-    .select("*")
-    .order("name", { ascending: true });
-
-  if (error) throw error;
-
-  const companies = (data || []).filter((item: any) => isWellnessCompanyActive(item?.is_active));
+  const fresh = await readFreshCompanyCatalog(supabase);
+  let companyRows: any[];
+  if (fresh !== null) {
+    companyRows = fresh;
+  } else {
+    // Preserve legacy reads only when the fresh RPC is unavailable.
+    const { data, error } = await supabase.from("wellness_companies").select("*").order("name", { ascending: true });
+    if (error) throw error;
+    companyRows = data || [];
+  }
+  const companies = companyRows.filter((item: any) => isWellnessCompanyActive(item?.is_active));
 
   const directCompanyId = sessionCompanyId(user);
   const queryCompanyId = numeric(request.nextUrl.searchParams.get("company_id"));
