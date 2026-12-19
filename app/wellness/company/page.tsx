@@ -127,7 +127,8 @@ export default function WellnessCompanyPortalPage() {
       ).catch(() => null);
     }
 
-    const result = await fetch("/api/wellness/company/dashboard?days=30", {
+    const dashboardUrl = "/api/wellness/company/dashboard?days=30" + (requestedCompanyId > 0 ? "&company_id=" + encodeURIComponent(String(requestedCompanyId)) : "");
+    const result = await fetch(dashboardUrl, {
       cache: "no-store",
       credentials: "include",
     })
@@ -319,6 +320,11 @@ export default function WellnessCompanyPortalPage() {
       setLoading(false);
       return;
     }
+    const selectedUrl = new URL(window.location.href);
+    selectedUrl.searchParams.set("company_id", companyId);
+    window.history.replaceState(window.history.state, "", selectedUrl.toString());
+    setSelectedGroup(null);
+    setView("overview");
     await load();
     await loadUnread();
   }
@@ -414,6 +420,7 @@ export default function WellnessCompanyPortalPage() {
           <p className="mt-2 text-sm font-bold leading-6 text-slate-500">
             Pilih perusahaan yang ingin dipantau melalui Portal Perusahaan.
           </p>
+          {message ? <p role="status" className="mt-3 text-sm font-semibold text-amber-800">{message}</p> : null}
           <select
             className="mt-6 h-14 w-full rounded-2xl border border-slate-200 bg-white px-4 text-base font-black outline-none focus:border-teal-400"
             defaultValue=""

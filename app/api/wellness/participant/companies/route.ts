@@ -1,21 +1,12 @@
 import { NextResponse } from "next/server";
+import { isWellnessCompanyActive } from "@/lib/wellness/companyVisibility";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-// WELLNESS_COMPANY_SCOPED_PORTALS_V126C
+// WELLNESS_COMPANY_VISIBILITY_V2
 // Daftar perusahaan aktif untuk login Portal Peserta.
-
-function isActive(value: unknown) {
-  return (
-    value === true ||
-    value === 1 ||
-    value === "1" ||
-    value === null ||
-    value === undefined
-  );
-}
 
 export async function GET() {
   try {
@@ -37,7 +28,7 @@ export async function GET() {
     const policyByCompany = new Map<number, any>((policies.data || []).map((row: any) => [Number(row.company_id), row]));
     const companies = (data || [])
       .filter((row: any) =>
-        isActive(row?.is_active),
+        isWellnessCompanyActive(row?.is_active),
       )
       .map((row: any) => ({
         id: Number(row?.id || 0),
@@ -56,15 +47,15 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       marker:
-        "WELLNESS_COMPANY_SCOPED_PORTALS_V126C",
+        "WELLNESS_COMPANY_VISIBILITY_V2",
       companies,
-    });
+    }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   } catch (error: any) {
     return NextResponse.json(
       {
         ok: false,
         marker:
-          "WELLNESS_COMPANY_SCOPED_PORTALS_V126C",
+          "WELLNESS_COMPANY_VISIBILITY_V2",
         message:
           error?.message ||
           "Daftar perusahaan gagal dimuat.",
@@ -72,6 +63,7 @@ export async function GET() {
       },
       {
         status: 500,
+        headers: { "Cache-Control": "no-store, max-age=0" },
       },
     );
   }

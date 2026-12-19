@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { isWellnessCompanyActive } from "@/lib/wellness/companyVisibility";
 import { getSessionUser } from "@/lib/server/session";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 
@@ -135,14 +136,7 @@ export async function resolveCompanyPortalContext(
 
   if (error) throw error;
 
-  const companies = (data || []).filter(
-    (item: any) =>
-      item?.is_active === null ||
-      item?.is_active === undefined ||
-      item?.is_active === true ||
-      item?.is_active === 1 ||
-      item?.is_active === "1",
-  );
+  const companies = (data || []).filter((item: any) => isWellnessCompanyActive(item?.is_active));
 
   const directCompanyId = sessionCompanyId(user);
   const queryCompanyId = numeric(request.nextUrl.searchParams.get("company_id"));
@@ -162,6 +156,11 @@ export async function resolveCompanyPortalContext(
   let company = selectedCompanyId
     ? companies.find((item: any) => numeric(item.id) === selectedCompanyId) || null
     : null;
+
+  if (!company && isManager && queryCompanyId) {
+    return { ok:false, user, role, isManager, isCompanyUser, company:null, companies,
+      requiresSelection: true, message:"Perusahaan pada link tidak aktif atau tidak ditemukan. Pilih perusahaan yang tersedia." };
+  }
 
   if (!company) {
     const preferredName = sessionCompanyName(user).toLowerCase();

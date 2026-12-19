@@ -30,9 +30,17 @@ export function sheetSetupConfig() {
     ready: ACCOUNT_EMAIL.test(accountEmail) && Boolean(privateKey) && Boolean(legacyCompanyId) && Boolean(legacySpreadsheetId) };
 }
 // Only non-secret fields may be returned to the admin page.
+export function isProtectedLegacyCompany(name: unknown) {
+  return String(name ?? "").trim().replace(/\s+/g," ").toLowerCase() === "pt guntner indonesia";
+}
 export function publicSheetSetupConfig() {
   const config = sheetSetupConfig();
-  return { ready: config.ready, accountEmail: ACCOUNT_EMAIL.test(config.accountEmail) ? config.accountEmail : "", legacyCompanyId: config.legacyCompanyId };
+  const missing: string[] = [];
+  if (!ACCOUNT_EMAIL.test(config.accountEmail)) missing.push("WELLNESS_SHEETS_SERVICE_ACCOUNT_EMAIL");
+  if (!config.privateKey) missing.push("WELLNESS_SHEETS_SERVICE_ACCOUNT_PRIVATE_KEY");
+  if (!config.legacyCompanyId) missing.push("WELLNESS_LEGACY_COMPANY_ID");
+  if (!config.legacySpreadsheetId) missing.push("WELLNESS_LEGACY_SPREADSHEET_ID");
+  return { ready: config.ready, missing, accountEmail: ACCOUNT_EMAIL.test(config.accountEmail) ? config.accountEmail : "", legacyCompanyId: config.legacyCompanyId };
 }
 
 export class SheetSetupError extends Error {

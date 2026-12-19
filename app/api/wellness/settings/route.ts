@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import crypto from "crypto";
-import { publicSheetSetupConfig, verifyCompanySheet, SheetSetupError } from "@/lib/wellness/companySheetSetup";
+import { publicSheetSetupConfig, verifyCompanySheet, SheetSetupError, parseCompanySpreadsheetLink, sheetSetupConfig, isProtectedLegacyCompany } from "@/lib/wellness/companySheetSetup";
 import { registrationDomains, validCorporateDomain } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
@@ -164,6 +164,7 @@ export async function GET(req: NextRequest) {
       coachesRes,
       registrationRes,
       sheetConnectionsRes,
+      sheetDraftsRes,
     ] = await Promise.all([
       supabase
         .from("wellness_companies")
@@ -189,6 +190,7 @@ export async function GET(req: NextRequest) {
       supabase.rpc("wellness_company_coach_scope_v1"),
       supabase.from("wellness_company_registration_policies").select("company_id,mode,domains,kelompok_id,group_unit_id"),
       setupAdmin ? supabase.from("wellness_company_sheet_connections").select("company_id,spreadsheet_id,spreadsheet_title,tab_name,tab_exists,connection_state,verified_at") : Promise.resolve({data:[],error:null}),
+      setupAdmin ? supabase.from("wellness_company_sheet_drafts").select("company_id,spreadsheet_id,updated_at") : Promise.resolve({data:[],error:null}),
     ]);
 
     if (companiesRes.error) throw companiesRes.error;
@@ -212,6 +214,8 @@ export async function GET(req: NextRequest) {
       registrationReady: !registrationRes.error,
       sheetSetupReady: setupAdmin && !sheetConnectionsRes.error,
       sheetSetupConfig: setupAdmin ? publicSheetSetupConfig() : null,
+      sheetDraftReady: setupAdmin && !sheetDraftsRes.error,
+      sheetDrafts: setupAdmin && !sheetDraftsRes.error ? sheetDraftsRes.data || [] : [],
       sheetConnections: setupAdmin && !sheetConnectionsRes.error ? sheetConnectionsRes.data || [] : [],
       canManageCoachAccounts: canCreateWellnessCompany(user.role),
       defaults: {
@@ -234,6 +238,28 @@ export async function POST(req: NextRequest) {
     const action = clean(body.action);
     const supabase = getSupabaseAdmin();
 
+    // WELLNESS_COMPANY_SHEET_DRAFT_V2 — save URL metadata only, no Google access.
+    if (action === "save_company_sheet_draft") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengatur integrasi Google Sheets.", 403);
+      const companyId = optionalId(body.companyId);
+      const spreadsheetId = parseCompanySpreadsheetLink(body.spreadsheetUrl);
+      if (!companyId || !spreadsheetId) return fail("Masukkan perusahaan dan link Google Sheets yang valid.", 400);
+      const config = sheetSetupConfig();
+      const { data, error } = await supabase.rpc("wellness_save_company_sheet_draft_v2", {
+        p_company: companyId, p_spreadsheet: spreadsheetId,
+        p_legacy_company: config.legacyCompanyId, p_legacy_spreadsheet: config.legacySpreadsheetId,
+      });
+      if (error) {
+        if (error.code === "23505") return fail("Sheet sudah dipilih oleh perusahaan lain.", 409);
+        if (error.code === "22023") return fail("Perusahaan tidak valid atau integrasi legacy dilindungi.", 400);
+        console.error("WELLNESS_COMPANY_SHEET_DRAFT_V2", error.code);
+        return fail("Draft belum tersimpan. Periksa SQL konfigurasi draft.", 503);
+      }
+      if (String(data?.company_id) !== String(companyId) || data?.spreadsheet_id !== spreadsheetId)
+        return fail("Status draft belum terkonfirmasi. Refresh halaman.", 502);
+      return ok({ draft: data });
+    }
+
     // WELLNESS_COMPANY_SHEET_SETUP_V1 - metadata only; never route submissions.
     if (action === "verify_company_sheet_setup") {
       if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengatur integrasi Google Sheets.", 403);
@@ -242,6 +268,13 @@ export async function POST(req: NextRequest) {
       try {
         const scopeError = await validateCompanyScope(supabase, companyId);
         if (scopeError) return fail(scopeError, 400);
+        const config = sheetSetupConfig();
+        if (!config.ready || !config.legacyCompanyId) return fail("Environment Google Sheets belum lengkap.", 503);
+        const { data: legacy, error: legacyError } = await supabase.from("wellness_companies").select("id,name").eq("id",config.legacyCompanyId).maybeSingle();
+        const { data: target, error: targetError } = await supabase.from("wellness_companies").select("id,name").eq("id",companyId).maybeSingle();
+        if (legacyError || targetError || !legacy || !isProtectedLegacyCompany(legacy.name) || !target)
+          return fail("ID perusahaan legacy belum sesuai dengan master Guntner.", 503);
+        if (isProtectedLegacyCompany(target.name)) return fail("Integrasi Guntner dilindungi.", 400);
         const verified = await verifyCompanySheet(companyId, body.spreadsheetUrl);
         const { data, error } = await supabase.rpc("wellness_save_company_sheet_setup_v1", {
           p_company: companyId, p_spreadsheet: verified.id, p_title: verified.title,

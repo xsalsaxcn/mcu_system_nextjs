@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AuthGate from "@/components/AuthGate";
+import { isWellnessCompanyActive } from "@/lib/wellness/companyVisibility";
 
 // WELLNESS_SETTINGS_PARAMETER_V350_PAGE
 // WELLNESS_SETTINGS_COACH_DROPDOWN_V121
@@ -51,6 +52,8 @@ function WellnessSettings() {
   const [sheetSetupReady, setSheetSetupReady] = useState(false);
   const [sheetSetupConfig, setSheetSetupConfig] = useState<any>(null);
   const [sheetConnections, setSheetConnections] = useState<any[]>([]);
+  const [sheetDraftReady, setSheetDraftReady] = useState(false);
+  const [sheetDrafts, setSheetDrafts] = useState<any[]>([]);
   const [coaches, setCoaches] = useState<any[]>([]);
   const [programParameters, setProgramParameters] = useState<any[]>([]);
   const [miniMcuParameters, setMiniMcuParameters] = useState<any[]>([]);
@@ -90,6 +93,8 @@ function WellnessSettings() {
       setSheetSetupReady(Boolean(json.sheetSetupReady));
       setSheetSetupConfig(json.sheetSetupConfig || null);
       setSheetConnections(json.sheetConnections || []);
+      setSheetDraftReady(Boolean(json.sheetDraftReady));
+      setSheetDrafts(json.sheetDrafts || []);
       setCoaches(json.coaches || []);
       setCanManageCoachAccounts(Boolean(json.canManageCoachAccounts));
       setCoachScopeReady(Boolean(json.coachScopeReady));
@@ -129,6 +134,7 @@ function WellnessSettings() {
     return defaults.map((item) => ({ ...item, ...(savedByKey.get(item.parameter_key) || {}) }));
   }
 
+  const sheetDraft = sheetDrafts.find((item) => String(item.company_id) === selectedCompanyId);
   const sheetConnection = sheetConnections.find((item) => String(item.company_id) === selectedCompanyId);
   const registrationPolicy = registrationPolicies.find((item) => String(item.company_id) === selectedCompanyId);
   const openRegistration = registrationReady && registrationPolicy?.mode === "open_domain";
@@ -373,7 +379,8 @@ function WellnessSettings() {
               <option value="">Pilih perusahaan</option>
               {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
             </select>
-            <div className="mt-3 rounded-2xl bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800">Aktif: {selectedCompany?.name || "Belum dipilih"}</div>
+            <div className="mt-3 rounded-2xl bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800">Dipilih: {selectedCompany?.name || "Belum dipilih"}</div>
+            {selectedCompany ? <p className={`mt-2 text-xs font-semibold ${isWellnessCompanyActive(selectedCompany.is_active) ? "text-emerald-700" : "text-amber-800"}`}>Status master: {isWellnessCompanyActive(selectedCompany.is_active) ? "Aktif — memenuhi filter daftar login" : "Tidak aktif — tidak tampil di daftar login"}</p> : null}
           </div>
 
           <form id="kelompok-coach-form" onSubmit={addKelompok} className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
@@ -432,10 +439,12 @@ function WellnessSettings() {
             save={async (payload: any) => { await post({ action: "save_registration_policy", companyId: selectedCompanyId, ...payload }, "Metode pendaftaran berhasil disimpan."); }}
           /> : null}
           {selectedCompanyId && canManageCoachAccounts ? <CompanySheetSetupCard
-            key={selectedCompanyId + ":" + (sheetConnection?.verified_at || "")}
-            companyId={selectedCompanyId} config={sheetSetupConfig} connection={sheetConnection}
-            ready={sheetSetupReady} loading={loading}
-            save={async (url, reportError) => { await post({action:"verify_company_sheet_setup",companyId:selectedCompanyId,spreadsheetUrl:url},"Akses Google Sheets terverifikasi; routing submission belum aktif.",reportError); }}
+            key={selectedCompanyId + ":" + (sheetDraft?.updated_at || "") + ":" + (sheetConnection?.verified_at || "")}
+            companyId={selectedCompanyId} companyName={selectedCompany?.name || ""}
+            config={sheetSetupConfig} connection={sheetConnection} draft={sheetDraft}
+            ready={sheetSetupReady} draftReady={sheetDraftReady} loading={loading}
+            saveDraft={async (url, reportError) => { await post({action:"save_company_sheet_draft",companyId:selectedCompanyId,spreadsheetUrl:url},"Draft link tersimpan. Belum terverifikasi.",reportError); }}
+            verify={async (url, reportError) => { await post({action:"verify_company_sheet_setup",companyId:selectedCompanyId,spreadsheetUrl:url},"Akses Google Sheets terverifikasi; routing submission belum aktif.",reportError); }}
           /> : null}
           <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -592,15 +601,27 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
 }
 
 
-function CompanySheetSetupCard({companyId,config,connection,ready,loading,save}: {
-  companyId: string; config: any; connection: any; ready: boolean; loading: boolean;
-  save: (url: string, reportError: (value:string)=>void)=>Promise<void>;
+function CompanySheetSetupCard({companyId,companyName,config,connection,draft,ready,draftReady,loading,saveDraft,verify}: {
+  companyId: string; companyName:string; config: any; connection: any; draft:any; ready: boolean; draftReady:boolean; loading: boolean;
+  saveDraft: (url: string, reportError: (value:string)=>void)=>Promise<void>;
+  verify: (url: string, reportError: (value:string)=>void)=>Promise<void>;
 }) {
-  const [url,setUrl] = useState(connection?.spreadsheet_id ? "https://docs.google.com/spreadsheets/d/"+connection.spreadsheet_id+"/edit" : "");
+  // Draft is separate from the verified connection; a new draft never changes the old connection.
+  const initialId = draft?.spreadsheet_id || connection?.spreadsheet_id;
+  const [url,setUrl] = useState(initialId ? "https://docs.google.com/spreadsheets/d/"+initialId+"/edit" : "");
   const [message,setMessage] = useState("");
   const [copied,setCopied] = useState(false);
-  const legacy = Boolean(config?.legacyCompanyId && String(config.legacyCompanyId)===companyId);
-  const disabled = loading || !ready || !config?.ready || legacy;
+  const legacy = companyName.trim().replace(/\s+/g," ").toLowerCase()==="pt guntner indonesia" || Boolean(config?.legacyCompanyId && String(config.legacyCompanyId)===companyId);
+  const disabled = loading || legacy;
+  let inputId = "";
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol==="https:" && parsed.hostname==="docs.google.com" && !parsed.port && !parsed.username && !parsed.password) {
+      inputId = /^\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,150})(?:\/edit(?:\/)?|\/)?$/.exec(parsed.pathname)?.[1] || "";
+    }
+  } catch {}
+  const savedId = draft?.spreadsheet_id || connection?.spreadsheet_id;
+  const verifyDisabled = disabled || !ready || !draftReady || !config?.ready || !inputId || inputId !== savedId;
   async function copyEmail() {
     try { await navigator.clipboard.writeText(config.accountEmail); setCopied(true); }
     catch { setMessage("Salin alamat email sistem secara manual."); }
@@ -608,23 +629,38 @@ function CompanySheetSetupCard({companyId,config,connection,ready,loading,save}:
   return <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
     <div className="text-xl font-black text-slate-900">Integrasi Google Sheets</div>
     {legacy ? <p className="mt-3 rounded-2xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">Integrasi legacy dilindungi. Apps Script yang sudah berjalan tidak diubah.</p> : <>
-      <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Setup koneksi saja. Routing submission belum aktif. Jangan input data kesehatan asli dari perusahaan baru sampai routing terverifikasi.</p>
-      {!ready || !config?.ready ? <p className="mt-3 text-xs font-bold text-amber-700">Konfigurasi SQL dan kredensial server perlu dilengkapi oleh Administrator.</p> : null}
+      <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Routing submission belum aktif. Draft link dapat disimpan sekarang; jangan input data kesehatan asli sebelum routing terverifikasi.</p>
+      {!draftReady ? <p className="mt-3 text-xs font-bold text-amber-700">SQL draft belum terpasang. Link dapat diketik, tetapi belum bisa disimpan.</p> : null}
+      {!ready ? <p className="mt-3 text-xs font-bold text-amber-700">SQL koneksi Google Sheets belum siap.</p> : null}
+      {Array.isArray(config?.missing) && config.missing.length ? <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+        <div className="font-bold">Environment Vercel belum lengkap:</div>
+        <ul className="mt-1 list-disc pl-4">{config.missing.map((key:string)=><li key={key} className="break-all">{key}</li>)}</ul>
+      </div> : null}
       {config?.accountEmail ? <div className="mt-4 rounded-2xl border border-slate-200 p-3">
         <div className="text-xs font-bold text-slate-600">Share Google Sheet sebagai Editor ke email sistem:</div>
         <div className="mt-2 break-all text-sm font-semibold text-slate-900">{config.accountEmail}</div>
         <button type="button" onClick={copyEmail} className="mt-2 rounded-xl bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">{copied ? "Tersalin" : "Salin email"}</button>
       </div> : null}
-      <form onSubmit={async e=>{e.preventDefault();setMessage("");await save(url,setMessage);}} className="mt-4">
+      <form onSubmit={async e=>{e.preventDefault();setMessage("");if (!disabled && draftReady && url.trim()) await saveDraft(url,setMessage);}} className="mt-4">
         <label className="text-xs font-bold text-slate-700" htmlFor="company-sheet-url">Link Google Sheets perusahaan</label>
         <input id="company-sheet-url" type="url" required maxLength={2048} value={url} disabled={disabled} onChange={e=>setUrl(e.target.value)}
           placeholder="https://docs.google.com/spreadsheets/d/..." className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm" />
-        <button disabled={disabled || !url.trim()} className="mt-3 w-full rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{loading ? "Memeriksa..." : "Cek akses & simpan koneksi"}</button>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <button type="submit" disabled={disabled || !draftReady || !url.trim()} className="rounded-2xl bg-teal-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Link (Draft)</button>
+          <button type="button" disabled={verifyDisabled} onClick={async()=>{setMessage("");await verify(url,setMessage);}} className="rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Cek Akses & Simpan Koneksi</button>
+        </div>
       </form>
+      {inputId && inputId !== savedId ? <p className="mt-2 text-xs text-slate-500">Simpan link sebagai draft terlebih dahulu sebelum memeriksa akses.</p> : null}
       {message ? <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">{message}</p> : null}
+      {draft ? <div className="mt-3 rounded-2xl bg-blue-50 p-3 text-sm text-blue-900">
+        <div className="font-bold">Draft link tersimpan</div>
+        <div className="break-all text-xs">ID: {draft.spreadsheet_id}</div>
+        <div className="text-xs">{connection?.spreadsheet_id===draft.spreadsheet_id ? "Sama dengan link yang terakhir diverifikasi." : "Belum terverifikasi; tidak digunakan untuk submission."}</div>
+      </div> : null}
       {connection ? <div className="mt-3 rounded-2xl bg-teal-50 p-3 text-sm text-teal-900">
         <div className="font-bold">Akses Editor terverifikasi saat pengecekan terakhir</div>
         <div className="break-words">{connection.spreadsheet_title}</div>
+        <div className="break-all text-xs">ID: {connection.spreadsheet_id}</div>
         <div>Tab Form Responses: {connection.tab_exists ? "Ada" : "Belum ada"}</div>
         <div className="text-xs">Status: setup saja, bukan tujuan submission aktif.</div>
       </div> : null}
