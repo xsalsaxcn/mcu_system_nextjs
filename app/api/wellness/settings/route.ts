@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import crypto from "crypto";
+import { publicSheetSetupConfig, verifyCompanySheet, SheetSetupError } from "@/lib/wellness/companySheetSetup";
 import { registrationDomains, validCorporateDomain } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
@@ -154,6 +155,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+    const setupAdmin = canCreateWellnessCompany(user.role);
     const [
       companiesRes,
       groupsRes,
@@ -161,6 +163,7 @@ export async function GET(req: NextRequest) {
       miniMcuRes,
       coachesRes,
       registrationRes,
+      sheetConnectionsRes,
     ] = await Promise.all([
       supabase
         .from("wellness_companies")
@@ -185,6 +188,7 @@ export async function GET(req: NextRequest) {
 
       supabase.rpc("wellness_company_coach_scope_v1"),
       supabase.from("wellness_company_registration_policies").select("company_id,mode,domains,kelompok_id,group_unit_id"),
+      setupAdmin ? supabase.from("wellness_company_sheet_connections").select("company_id,spreadsheet_id,spreadsheet_title,tab_name,tab_exists,connection_state,verified_at") : Promise.resolve({data:[],error:null}),
     ]);
 
     if (companiesRes.error) throw companiesRes.error;
@@ -206,6 +210,9 @@ export async function GET(req: NextRequest) {
       coachScopeReady,
       registrationPolicies: registrationRes.error ? [] : registrationRes.data || [],
       registrationReady: !registrationRes.error,
+      sheetSetupReady: setupAdmin && !sheetConnectionsRes.error,
+      sheetSetupConfig: setupAdmin ? publicSheetSetupConfig() : null,
+      sheetConnections: setupAdmin && !sheetConnectionsRes.error ? sheetConnectionsRes.data || [] : [],
       canManageCoachAccounts: canCreateWellnessCompany(user.role),
       defaults: {
         mainParameters: MAIN_PARAMETERS,
@@ -226,6 +233,35 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = clean(body.action);
     const supabase = getSupabaseAdmin();
+
+    // WELLNESS_COMPANY_SHEET_SETUP_V1 - metadata only; never route submissions.
+    if (action === "verify_company_sheet_setup") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengatur integrasi Google Sheets.", 403);
+      const companyId = optionalId(body.companyId);
+      if (!companyId) return fail("Pilih perusahaan yang valid.", 400);
+      try {
+        const scopeError = await validateCompanyScope(supabase, companyId);
+        if (scopeError) return fail(scopeError, 400);
+        const verified = await verifyCompanySheet(companyId, body.spreadsheetUrl);
+        const { data, error } = await supabase.rpc("wellness_save_company_sheet_setup_v1", {
+          p_company: companyId, p_spreadsheet: verified.id, p_title: verified.title,
+          p_tab_exists: verified.tabExists, p_legacy_company: verified.legacyCompanyId,
+          p_legacy_spreadsheet: verified.legacySpreadsheetId,
+        });
+        if (error) {
+          if (error.code === "23505") return fail("Sheet sudah digunakan oleh perusahaan lain. Pilih Sheet terpisah.", 409);
+          if (error.code === "22023") return fail("Perusahaan atau integrasi legacy tidak valid.", 400);
+          console.error("WELLNESS_COMPANY_SHEET_SETUP_V1", error.code);
+          return fail("Konfigurasi belum tersimpan. Periksa SQL dan akses database.", 503);
+        }
+        if (String(data?.company_id) !== String(companyId) || data?.spreadsheet_id !== verified.id)
+          return fail("Status konfigurasi belum terkonfirmasi. Refresh halaman.", 502);
+        return ok({ connection: data });
+      } catch(error: unknown) {
+        if (error instanceof SheetSetupError) return fail(error.message, error.status);
+        return fail("Pemeriksaan Google Sheets gagal. Periksa koneksi dan konfigurasi server.", 503);
+      }
+    }
 
     // WELLNESS_GROUP_STRUCTURE_MANAGE_V1 — admin-only, exact company/unit/old-name scope.
     if (action === "rename_group_unit" || action === "delete_group_unit") {

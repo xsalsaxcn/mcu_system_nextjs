@@ -48,6 +48,9 @@ function WellnessSettings() {
   const [groupUnits, setGroupUnits] = useState<any[]>([]);
   const [registrationPolicies, setRegistrationPolicies] = useState<any[]>([]);
   const [registrationReady, setRegistrationReady] = useState(false);
+  const [sheetSetupReady, setSheetSetupReady] = useState(false);
+  const [sheetSetupConfig, setSheetSetupConfig] = useState<any>(null);
+  const [sheetConnections, setSheetConnections] = useState<any[]>([]);
   const [coaches, setCoaches] = useState<any[]>([]);
   const [programParameters, setProgramParameters] = useState<any[]>([]);
   const [miniMcuParameters, setMiniMcuParameters] = useState<any[]>([]);
@@ -84,6 +87,9 @@ function WellnessSettings() {
       setGroupUnits(json.groupUnits || []);
       setRegistrationPolicies(json.registrationPolicies || []);
       setRegistrationReady(Boolean(json.registrationReady));
+      setSheetSetupReady(Boolean(json.sheetSetupReady));
+      setSheetSetupConfig(json.sheetSetupConfig || null);
+      setSheetConnections(json.sheetConnections || []);
       setCoaches(json.coaches || []);
       setCanManageCoachAccounts(Boolean(json.canManageCoachAccounts));
       setCoachScopeReady(Boolean(json.coachScopeReady));
@@ -123,6 +129,7 @@ function WellnessSettings() {
     return defaults.map((item) => ({ ...item, ...(savedByKey.get(item.parameter_key) || {}) }));
   }
 
+  const sheetConnection = sheetConnections.find((item) => String(item.company_id) === selectedCompanyId);
   const registrationPolicy = registrationPolicies.find((item) => String(item.company_id) === selectedCompanyId);
   const openRegistration = registrationReady && registrationPolicy?.mode === "open_domain";
 
@@ -424,6 +431,12 @@ function WellnessSettings() {
             loading={loading} kelompokList={kelompokList} childGroupList={childGroupList}
             save={async (payload: any) => { await post({ action: "save_registration_policy", companyId: selectedCompanyId, ...payload }, "Metode pendaftaran berhasil disimpan."); }}
           /> : null}
+          {selectedCompanyId && canManageCoachAccounts ? <CompanySheetSetupCard
+            key={selectedCompanyId + ":" + (sheetConnection?.verified_at || "")}
+            companyId={selectedCompanyId} config={sheetSetupConfig} connection={sheetConnection}
+            ready={sheetSetupReady} loading={loading}
+            save={async (url, reportError) => { await post({action:"verify_company_sheet_setup",companyId:selectedCompanyId,spreadsheetUrl:url},"Akses Google Sheets terverifikasi; routing submission belum aktif.",reportError); }}
+          /> : null}
           <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
@@ -576,4 +589,45 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
       </>}
     </section>
   );
+}
+
+
+function CompanySheetSetupCard({companyId,config,connection,ready,loading,save}: {
+  companyId: string; config: any; connection: any; ready: boolean; loading: boolean;
+  save: (url: string, reportError: (value:string)=>void)=>Promise<void>;
+}) {
+  const [url,setUrl] = useState(connection?.spreadsheet_id ? "https://docs.google.com/spreadsheets/d/"+connection.spreadsheet_id+"/edit" : "");
+  const [message,setMessage] = useState("");
+  const [copied,setCopied] = useState(false);
+  const legacy = Boolean(config?.legacyCompanyId && String(config.legacyCompanyId)===companyId);
+  const disabled = loading || !ready || !config?.ready || legacy;
+  async function copyEmail() {
+    try { await navigator.clipboard.writeText(config.accountEmail); setCopied(true); }
+    catch { setMessage("Salin alamat email sistem secara manual."); }
+  }
+  return <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="text-xl font-black text-slate-900">Integrasi Google Sheets</div>
+    {legacy ? <p className="mt-3 rounded-2xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">Integrasi legacy dilindungi. Apps Script yang sudah berjalan tidak diubah.</p> : <>
+      <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Setup koneksi saja. Routing submission belum aktif. Jangan input data kesehatan asli dari perusahaan baru sampai routing terverifikasi.</p>
+      {!ready || !config?.ready ? <p className="mt-3 text-xs font-bold text-amber-700">Konfigurasi SQL dan kredensial server perlu dilengkapi oleh Administrator.</p> : null}
+      {config?.accountEmail ? <div className="mt-4 rounded-2xl border border-slate-200 p-3">
+        <div className="text-xs font-bold text-slate-600">Share Google Sheet sebagai Editor ke email sistem:</div>
+        <div className="mt-2 break-all text-sm font-semibold text-slate-900">{config.accountEmail}</div>
+        <button type="button" onClick={copyEmail} className="mt-2 rounded-xl bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800">{copied ? "Tersalin" : "Salin email"}</button>
+      </div> : null}
+      <form onSubmit={async e=>{e.preventDefault();setMessage("");await save(url,setMessage);}} className="mt-4">
+        <label className="text-xs font-bold text-slate-700" htmlFor="company-sheet-url">Link Google Sheets perusahaan</label>
+        <input id="company-sheet-url" type="url" required maxLength={2048} value={url} disabled={disabled} onChange={e=>setUrl(e.target.value)}
+          placeholder="https://docs.google.com/spreadsheets/d/..." className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm" />
+        <button disabled={disabled || !url.trim()} className="mt-3 w-full rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{loading ? "Memeriksa..." : "Cek akses & simpan koneksi"}</button>
+      </form>
+      {message ? <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">{message}</p> : null}
+      {connection ? <div className="mt-3 rounded-2xl bg-teal-50 p-3 text-sm text-teal-900">
+        <div className="font-bold">Akses Editor terverifikasi saat pengecekan terakhir</div>
+        <div className="break-words">{connection.spreadsheet_title}</div>
+        <div>Tab Form Responses: {connection.tab_exists ? "Ada" : "Belum ada"}</div>
+        <div className="text-xs">Status: setup saja, bukan tujuan submission aktif.</div>
+      </div> : null}
+    </>}
+  </section>;
 }
