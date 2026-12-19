@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-// WELLNESS_COMPANY_VISIBILITY_V2
+// WELLNESS_COMPANY_VISIBILITY_V3
 // Daftar perusahaan aktif untuk login Portal Peserta.
 
 export async function GET() {
@@ -40,30 +40,29 @@ export async function GET() {
       }))
       .filter(
         (row: any) =>
-          row.id > 0 &&
+          Number.isSafeInteger(row.id) && row.id > 0 &&
           row.name,
       );
 
     return NextResponse.json({
       ok: true,
       marker:
-        "WELLNESS_COMPANY_VISIBILITY_V2",
+        "WELLNESS_COMPANY_VISIBILITY_V3",
       companies,
-    }, { headers: { "Cache-Control": "no-store, max-age=0" } });
+    }, { headers: { "Cache-Control": "private, no-store, max-age=0", "CDN-Cache-Control": "no-store", "Vercel-CDN-Cache-Control": "no-store" } });
   } catch (error: any) {
     return NextResponse.json(
       {
         ok: false,
         marker:
-          "WELLNESS_COMPANY_VISIBILITY_V2",
+          "WELLNESS_COMPANY_VISIBILITY_V3",
         message:
-          error?.message ||
-          "Daftar perusahaan gagal dimuat.",
+          "Daftar perusahaan gagal dimuat. Coba lagi.",
         companies: [],
       },
       {
         status: 500,
-        headers: { "Cache-Control": "no-store, max-age=0" },
+        headers: { "Cache-Control": "private, no-store, max-age=0", "CDN-Cache-Control": "no-store", "Vercel-CDN-Cache-Control": "no-store" },
       },
     );
   }

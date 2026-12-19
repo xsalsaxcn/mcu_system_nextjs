@@ -1,6 +1,8 @@
 // WELLNESS_COMPANY_ISOLATION_V126C_FINAL
 "use client";
 
+import { WELLNESS_COMPANY_LIST_URL } from "@/lib/wellness/companyVisibility";
+
 import { useEffect, useState } from "react";
 
 export default function WellnessSignupPage() {
@@ -38,7 +40,7 @@ export default function WellnessSignupPage() {
     setCompaniesLoadingV126C(true);
 
     fetch(
-      "/api/wellness/participant/companies",
+      WELLNESS_COMPANY_LIST_URL,
       { cache: "no-store" },
     )
       .then((response) => response.json())

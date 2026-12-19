@@ -1,6 +1,8 @@
 // WELLNESS_COMPANY_ISOLATION_V126C_FINAL
 "use client";
 
+import { isListedWellnessCompany, WELLNESS_COMPANY_LIST_URL } from "@/lib/wellness/companyVisibility";
+
 // WELLNESS_DEVICE_HISTORY_PRIMARY_SOURCE_V72
 // WELLNESS_GOOGLE_FIT_EXACT_LAST_SYNC_V79K
   // WELLNESS_PARTICIPANT_SINGLE_FITNESS_SOURCE_UI_V79F
@@ -1261,51 +1263,42 @@ export default function WellnessParticipantPortalPage() {
     otp: "",
   });
 
+  const [companyListErrorV3, setCompanyListErrorV3] = useState("");
+  const [companyListRetryV3, setCompanyListRetryV3] = useState(0);
   useEffect(() => {
     let active = true;
-
+    const controller = new AbortController();
     setCompaniesLoadingV126C(true);
-
-    fetch(
-      "/api/wellness/participant/companies",
-      {
-        cache: "no-store",
-      },
-    )
-      .then((response) =>
-        response.json(),
-      )
-      .then((result) => {
+    setCompanyListErrorV3("");
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    fetch(WELLNESS_COMPANY_LIST_URL, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const result = await response.json();
+        if (!response.ok || !result?.ok || !Array.isArray(result.companies)) throw new Error("list");
         if (!active) return;
-
-        setParticipantCompaniesV126C(
-          result?.ok &&
-            Array.isArray(
-              result?.companies,
-            )
-            ? result.companies
-            : [],
-        );
+        const list = result.companies;
+        setParticipantCompaniesV126C(list);
+        const requested = new URLSearchParams(window.location.search).get("company_id") || "";
+        setForm(prev => ({ ...prev, company_id: isListedWellnessCompany(list, prev.company_id) ? prev.company_id
+          : isListedWellnessCompany(list, requested) ? requested : "" }));
+        if (requested && !isListedWellnessCompany(list, requested)) {
+          setCompanyListErrorV3("Perusahaan pada link belum aktif atau belum tersedia. Pilih perusahaan yang tersedia atau hubungi Admin.");
+        } else if (!list.length) {
+          setCompanyListErrorV3("Belum ada perusahaan aktif. Hubungi Administrator.");
+        }
       })
       .catch(() => {
         if (active) {
-          setParticipantCompaniesV126C(
-            [],
-          );
+          setParticipantCompaniesV126C([]);
+          setCompanyListErrorV3("Daftar perusahaan gagal dimuat. Coba lagi.");
         }
       })
       .finally(() => {
-        if (active) {
-          setCompaniesLoadingV126C(
-            false,
-          );
-        }
+        window.clearTimeout(timer);
+        if (active) setCompaniesLoadingV126C(false);
       });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => { active = false; window.clearTimeout(timer); controller.abort(); };
+  }, [companyListRetryV3]);
 
   const [participant, setParticipant] = useState<any>(null);
   const [fitnessSettings, setFitnessSettings] = useState<any>(null);
@@ -1795,7 +1788,7 @@ export default function WellnessParticipantPortalPage() {
   }
 
   async function requestOtp() {
-    if (!clean(form.company_id)) {
+    if (companiesLoadingV126C || !isListedWellnessCompany(participantCompaniesV126C, form.company_id)) {
       setMessage(
         "Perusahaan wajib dipilih.",
       );
@@ -2822,6 +2815,8 @@ export default function WellnessParticipantPortalPage() {
                           ),
                         )}
                       </select>
+                      {companyListErrorV3 ? <span role="status" className="text-xs font-semibold text-amber-800">{companyListErrorV3}</span> : null}
+                      {companyListErrorV3 && step !== "verify" ? <button type="button" disabled={companiesLoadingV126C} onClick={() => setCompanyListRetryV3(v => v + 1)} className="w-fit rounded-lg border border-teal-200 px-3 py-2 text-xs font-bold text-teal-800 disabled:opacity-50">Muat ulang daftar perusahaan</button> : null}
                     </label>
 
                     <label className="grid gap-2 text-sm font-black text-slate-700">
@@ -2925,7 +2920,7 @@ export default function WellnessParticipantPortalPage() {
                   <div className="mt-5 text-center text-sm font-semibold text-slate-500">
                     Belum punya akun?
                     <Link
-                      href="/wellness/signup"
+                      href={isListedWellnessCompany(participantCompaniesV126C, form.company_id) ? `/wellness/signup?company_id=${encodeURIComponent(form.company_id)}` : "/wellness/signup"}
                       className="ml-2 font-black text-teal-700 transition hover:text-teal-900 hover:underline"
                     >
                       Sign Up

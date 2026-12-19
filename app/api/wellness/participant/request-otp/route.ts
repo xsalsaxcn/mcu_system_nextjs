@@ -7,6 +7,7 @@ import nodemailer from "nodemailer";
 import { issueDomainOtp } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
+import { isWellnessCompanyActive } from "@/lib/wellness/companyVisibility";
 import {
   clean,
   hashOtp,
@@ -171,7 +172,7 @@ export async function POST(req: NextRequest) {
       0,
   );
 
-  if (!(companyId > 0)) {
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) {
     return fail(
       "Perusahaan wajib dipilih.",
       400,
@@ -187,6 +188,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+    // Apply the same company status used by the login dropdown. No OTP on inactive/missing companies.
+    const { data: loginCompany, error: loginCompanyError } = await supabase
+      .from("wellness_companies").select("id,is_active").eq("id", companyId).maybeSingle();
+    if (loginCompanyError) return fail("Status perusahaan gagal diperiksa. Coba lagi.", 503);
+    if (!loginCompany || !isWellnessCompanyActive(loginCompany.is_active)) return fail("Perusahaan belum aktif atau tidak ditemukan.", 403);
 
     const { data: participant, error } = await supabase
       .from("wellness_participants")

@@ -162,7 +162,8 @@ export async function resolveCompanyPortalContext(
       requiresSelection: true, message:"Perusahaan pada link tidak aktif atau tidak ditemukan. Pilih perusahaan yang tersedia." };
   }
 
-  if (!company) {
+  // An explicit company ID must never fall back to a different tenant by name.
+  if (!company && (isManager || !directCompanyId)) {
     const preferredName = sessionCompanyName(user).toLowerCase();
     if (preferredName) {
       company =
@@ -172,7 +173,7 @@ export async function resolveCompanyPortalContext(
     }
   }
 
-  if (!company && companies.length === 1) company = companies[0];
+  if (isManager && !company && companies.length === 1) company = companies[0];
 
   return {
     ok: Boolean(company),

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { isWellnessCompanyActive, isWellnessCompanyExplicitlyInactive } from "@/lib/wellness/companyVisibility";
 import crypto from "crypto";
 import { publicSheetSetupConfig, verifyCompanySheet, SheetSetupError, parseCompanySpreadsheetLink, sheetSetupConfig, isProtectedLegacyCompany } from "@/lib/wellness/companySheetSetup";
 import { registrationDomains, validCorporateDomain } from "@/lib/wellness/domainRegistration";
@@ -237,6 +238,29 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = clean(body.action);
     const supabase = getSupabaseAdmin();
+
+    // WELLNESS_COMPANY_PORTAL_VISIBILITY_V3. Explicit admin action, one row only.
+    if (action === "activate_company_portal") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengaktifkan perusahaan.", 403);
+      const companyId = optionalId(body.companyId);
+      const expectedName = typeof body.expectedName === "string" ? body.expectedName : "";
+      if (!companyId || !expectedName.trim()) return fail("Pilih perusahaan yang valid.", 400);
+      const { data: target, error: targetError } = await supabase
+        .from("wellness_companies").select("id,name,is_active").eq("id", companyId).maybeSingle();
+      if (targetError) return fail("Gagal memeriksa status master.", 503);
+      if (!target || target.name !== expectedName) return fail("Identitas perusahaan berubah atau tidak ditemukan. Refresh Settings.", 409);
+      if (isWellnessCompanyActive(target.is_active)) return ok({ company: target, changed: false });
+      if (isProtectedLegacyCompany(target.name)) return fail("Perusahaan Guntner dilindungi; lakukan audit terpisah.", 409);
+      if (!isWellnessCompanyExplicitlyInactive(target.is_active)) return fail("Status master tidak sesuai skema 0/1. Perlu pemeriksaan database.", 409);
+      // Compare-and-set on the exact ID/name/status. No insert, no group/participant changes.
+      const { data: company, error } = await supabase.from("wellness_companies")
+        .update({ is_active: 1 }).eq("id", companyId).eq("name", expectedName).eq("is_active", 0)
+        .select("id,name,is_active").maybeSingle();
+      if (error) return fail("Aktivasi gagal. Periksa akses database.", 503);
+      if (!company || Number(company.id) !== companyId || !isWellnessCompanyActive(company.is_active))
+        return fail("Status belum terkonfirmasi atau telah berubah. Refresh Settings.", 409);
+      return ok({ company, changed: true });
+    }
 
     // WELLNESS_COMPANY_SHEET_DRAFT_V2 — save URL metadata only, no Google access.
     if (action === "save_company_sheet_draft") {

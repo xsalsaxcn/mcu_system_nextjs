@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AuthGate from "@/components/AuthGate";
-import { isWellnessCompanyActive } from "@/lib/wellness/companyVisibility";
+import { isWellnessCompanyActive, isWellnessCompanyExplicitlyInactive, isListedWellnessCompany, WELLNESS_COMPANY_LIST_URL } from "@/lib/wellness/companyVisibility";
 
 // WELLNESS_SETTINGS_PARAMETER_V350_PAGE
 // WELLNESS_SETTINGS_COACH_DROPDOWN_V121
@@ -118,6 +118,39 @@ function WellnessSettings() {
   useEffect(() => { load(); }, []);
 
   const selectedCompany = useMemo(() => companies.find((item) => String(item.id) === String(selectedCompanyId)), [companies, selectedCompanyId]);
+
+  // Verify the actual public API, not just the inferred master status.
+  const [portalRefresh, setPortalRefresh] = useState(0);
+  const [portalList, setPortalList] = useState<{ key: string; state: string; listed: boolean; marker?: string }>({ key: "", state: "loading", listed: false });
+  const portalKey = selectedCompanyId + ":" + String(selectedCompany?.name ?? "") + ":" + String(selectedCompany?.is_active);
+  useEffect(() => {
+    if (!selectedCompanyId) return;
+    let active = true;
+    const controller = new AbortController();
+    setPortalList({ key: portalKey, state: "loading", listed: false });
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    fetch(WELLNESS_COMPANY_LIST_URL, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const result = await response.json();
+        if (!response.ok || !result.ok || !Array.isArray(result.companies)) throw new Error("list");
+        if (active) setPortalList({ key: portalKey, state: "ready",
+          listed: isListedWellnessCompany(result.companies, selectedCompanyId), marker: String(result.marker || "") });
+      })
+      .catch(() => { if (active) setPortalList({ key: portalKey, state: "error", listed: false }); })
+      .finally(() => window.clearTimeout(timer));
+    return () => { active = false; window.clearTimeout(timer); controller.abort(); };
+  }, [selectedCompanyId, portalKey, portalRefresh]);
+  const portalListCurrent = portalList.key === portalKey ? portalList : null;
+  const portalListed = portalListCurrent?.state === "ready" && portalListCurrent.listed;
+  const loginHref = "/wellness/portal?company_id=" + encodeURIComponent(selectedCompanyId);
+  async function activateCompanyPortal() {
+    if (!canManageCoachAccounts || loading || !selectedCompany ||
+        !isWellnessCompanyExplicitlyInactive(selectedCompany.is_active)) return;
+    if (!window.confirm(`Aktifkan perusahaan "${selectedCompany.name}" (ID ${selectedCompanyId}) agar muncul di portal? Pengaturan OTP dan metode pendaftaran tetap berlaku.`)) return;
+    const result = await post({ action: "activate_company_portal", companyId: selectedCompanyId,
+      expectedName: selectedCompany.name }, "Perusahaan aktif. Memeriksa daftar login...");
+    if (result) setPortalRefresh(value => value + 1);
+  }
 
   const companyCoaches = useMemo(
     () => coaches.filter((coach) => Array.isArray(coach.company_ids) &&
@@ -380,7 +413,20 @@ function WellnessSettings() {
               {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
             </select>
             <div className="mt-3 rounded-2xl bg-blue-50 px-4 py-3 text-sm font-bold text-blue-800">Dipilih: {selectedCompany?.name || "Belum dipilih"}</div>
-            {selectedCompany ? <p className={`mt-2 text-xs font-semibold ${isWellnessCompanyActive(selectedCompany.is_active) ? "text-emerald-700" : "text-amber-800"}`}>Status master: {isWellnessCompanyActive(selectedCompany.is_active) ? "Aktif — memenuhi filter daftar login" : "Tidak aktif — tidak tampil di daftar login"}</p> : null}
+            {selectedCompany ? <div className="mt-3 space-y-2 rounded-2xl border border-slate-200 p-3 text-xs">
+              <p className="font-black text-slate-800">Akses Portal Peserta · ID {selectedCompanyId}</p>
+              <p>Status master: <strong>{isWellnessCompanyActive(selectedCompany.is_active) ? "Aktif" : isWellnessCompanyExplicitlyInactive(selectedCompany.is_active) ? "Tidak aktif" : "Status perlu diperiksa"}</strong> (is_active: {String(selectedCompany.is_active)})</p>
+              <p className={portalListed ? "font-semibold text-emerald-700" : "font-semibold text-amber-800"}>Daftar login aktual: {portalListCurrent?.state === "ready" ? (portalListed ? "Tampil" : "Belum tampil") : portalListCurrent?.state === "error" ? "Gagal diperiksa" : "Memeriksa..."}</p>
+              {portalListCurrent?.state === "ready" && portalListCurrent.marker !== "WELLNESS_COMPANY_VISIBILITY_V3" ? <p className="text-amber-800">Endpoint login belum memakai versi V3. Periksa deployment Vercel.</p> : null}
+              {isWellnessCompanyActive(selectedCompany.is_active) && portalListCurrent?.state === "ready" && !portalListed ? <p className="text-amber-800">Master aktif tetapi API login belum menampilkan perusahaan. Periksa deployment dan database Production; jangan membuat perusahaan duplikat.</p> : null}
+              {canManageCoachAccounts && isWellnessCompanyExplicitlyInactive(selectedCompany.is_active) ? <button type="button" disabled={loading} onClick={activateCompanyPortal} className="w-full rounded-xl bg-emerald-600 px-3 py-2 font-bold text-white disabled:opacity-50">Aktifkan perusahaan di portal</button> : null}
+              <button type="button" disabled={loading} onClick={async () => { await load(); setPortalRefresh(v => v + 1); }} className="w-full rounded-xl border px-3 py-2 font-bold text-slate-700 disabled:opacity-50">Cek ulang status portal</button>
+              {portalListed ? <div className="grid gap-2">
+                <a href={loginHref} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-slate-950 px-3 py-2 text-center font-bold text-white">Buka Login Peserta</a>
+                <a href={`/wellness/signup?company_id=${encodeURIComponent(selectedCompanyId)}`} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-teal-50 px-3 py-2 text-center font-bold text-teal-800">Buka Pendaftaran Peserta</a>
+              </div> : null}
+              <p className="text-slate-500">Login tidak membutuhkan koneksi Google Sheets. Uji pendaftaran/login saja; submission kesehatan perusahaan baru menunggu routing terverifikasi.</p>
+            </div> : null}
           </div>
 
           <form id="kelompok-coach-form" onSubmit={addKelompok} className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
