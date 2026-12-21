@@ -523,6 +523,33 @@ function normalizeSheetFood(
   };
 }
 
+// HARMONIA_MANAGED_NUTRITION_READ_V2: exact schema; no legacy aliases, CSV, or food-master re-estimation.
+export function normalizeManagedCompanySheetFood(row: Record<string,string>, participant:any) {
+  const id=Number(participant?.id);
+  const companyId=Number(participant?.wellness_company_id||participant?.company_id);
+  const submission=clean(row["Submission ID"]);
+  const logDate=clean(row["Log Date"]);
+  const meal=clean(row["Waktu Makan"]);
+  const food=clean(row["Add Options"]);
+  const rowNumber=Number(row.__row_index||row._rowNumber);
+  if (!(id>0) || !(companyId>0) || companyId===2 || Number(row["Company ID"])!==companyId ||
+      Number(row["Participant ID"])!==id || row["Marker"]!=="HARMONIA_COMPANY_NUTRITION_V1" ||
+      row["Log Type"]!=="nutrition" || !submission || !/^\d{4}-\d{2}-\d{2}$/.test(logDate) ||
+      !food || !Number.isInteger(rowNumber) || rowNumber<2) return null;
+  const rawCalories=clean(row["Kalori Makanan"]);
+  const parsed=Number(rawCalories);
+  const calories=rawCalories && Number.isFinite(parsed) && parsed>=0 ? parsed : 0;
+  return {id:"sheet-"+id+"-"+rowNumber,original_id:rowNumber,google_sheet_row_number:rowNumber,
+    submission_id:submission,participant_id:id,company_id:companyId,participant_code:clean(participant?.code),
+    log_date:logDate,meal_time:meal||"-",meal_type:meal||"-",food_name:food,meal_text:food,
+    detected_foods:clean(row["Detected Foods"]),portion:"-",calories,total_calories:calories,
+    item_count:Math.max(1,splitFoodText(food).length),
+    photo_url:clean(row["Preview Foto Makanan"]||row["Upload Foto Makanan"]),
+    notes:clean(row["Catatan Nutrisi"]),source:"google_sheet",source_detail:"Form Responses Company Sheet",
+    created_at:clean(row["Submission Date"]),updated_at:clean(row["Submission Date"]),
+    matched_foods:[],unmatched_foods:[],raw_payload:row};
+}
+
 function participantId(row: any) {
   return Number(row?.id || row?.participant_id || 0);
 }
@@ -830,14 +857,15 @@ export async function loadCanonicalNutritionHistories(params: {
     ),
     params.foodMasterRows
       ? Promise.resolve(params.foodMasterRows)
-      : loadFoodMaster(params.supabase),
+      : legacyParticipants.length ? loadFoodMaster(params.supabase) : Promise.resolve([]),
     legacyParticipants.length?fetchSheetRows():Promise.resolve({ok:true,message:"",rows:[] as Record<string,string>[]}),
   ]);
   let directOk=true;
+  const directFailures = new Set<number>();
   const directRows:Record<string,string>[]=[];
   for(const [companyId,ids] of directGroups){
     try{directRows.push(...await readCompanyNutritionRows(params.supabase,companyId,ids));}
-    catch{directOk=false;}
+    catch{directOk=false;directFailures.add(companyId);}
   }
   const legacyIndexes=buildParticipantIndexes(legacyParticipants);
 
@@ -863,8 +891,8 @@ export async function loadCanonicalNutritionHistories(params: {
   let unmatchedSheetRows = 0;
   const directSet = new Set(directRows);
   for (const row of [...(sheet.rows||[]),...directRows]) {
-    if (!rowLooksLikeNutrition(row)) continue;
     const direct=directSet.has(row);
+    if (!direct && !rowLooksLikeNutrition(row)) continue;
     const participant = direct
       ? indexes.byId.get(Number(row["Participant ID"]))
       : matchSheetParticipant(row,legacyParticipants,legacyIndexes);
@@ -875,8 +903,13 @@ export async function loadCanonicalNutritionHistories(params: {
     }
 
     const id = participantId(participant);
-    const normalized = normalizeSheetFood(row, participant, foodIndex);
-    if (!normalized.log_date || !clean(normalized.food_name)) continue;
+    const normalized = direct
+      ? normalizeManagedCompanySheetFood(row, participant)
+      : normalizeSheetFood(row, participant, foodIndex);
+    if (!normalized || !normalized.log_date || !clean(normalized.food_name)) {
+      if (direct) { directOk=false; directFailures.add(Number(row["Company ID"])); }
+      continue;
+    }
     staged.get(id)!.push(normalized);
     sheetCount.set(id, (sheetCount.get(id) || 0) + 1);
   }
@@ -889,8 +922,8 @@ export async function loadCanonicalNutritionHistories(params: {
       logs: dedupeCanonicalNutritionLogs(staged.get(id) || []),
       sources: {
         supabase_rows: dbCount.get(id) || 0,
-        google_sheet_ok: sheet.ok && directOk,
-        google_sheet_message: directOk?sheet.message:"Riwayat Sheet perusahaan belum dapat dimuat.",
+        google_sheet_ok: Number(participant.wellness_company_id||participant.company_id)===2 ? sheet.ok : !directFailures.has(Number(participant.wellness_company_id||participant.company_id)),
+        google_sheet_message: Number(participant.wellness_company_id||participant.company_id)===2 ? sheet.message : directFailures.has(Number(participant.wellness_company_id||participant.company_id)) ? "Riwayat Sheet perusahaan belum dapat dimuat." : "",
         google_sheet_rows: sheetCount.get(id) || 0,
         unmatched_google_sheet_rows: unmatchedSheetRows,
       },

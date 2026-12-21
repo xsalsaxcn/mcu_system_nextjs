@@ -154,6 +154,7 @@ async function pageSlots(supabase:any,companyId:number,ids?:number[]){
  for(let from=0;from<20000;from+=500){
   let q=supabase.from("wellness_company_nutrition_slots").select("participant_id,submission_id,row_number,state,evidence_path").eq("company_id",companyId).eq("state","active").order("row_number").range(from,from+499);
   // Read only the compact slot index; filter requested IDs locally to avoid oversized URL.
+  if(ids?.length && ids.length<=200)q=q.in("participant_id",ids);
   const r=await q;if(r.error)fail("Indeks riwayat nutrisi belum siap.",503);
   out.push(...(r.data||[]).filter((x:any)=>!ids?.length||ids.includes(Number(x.participant_id))));if((r.data||[]).length<500)return out;
  }return fail("Riwayat perusahaan melebihi batas pembacaan aman.",503);
@@ -173,7 +174,10 @@ export async function readCompanyNutritionRows(supabase:any,companyId:number,ids
  if(highest>20001)fail("Riwayat perusahaan melebihi batas pembacaan aman.");
  const rows=rowsFrom(await api.values("'Form Responses'!A2:"+last+highest));
  const index=new Map<number,any>(slotList.map(s=>[Number(s.row_number),s]));
- return rows.filter(r=>{const slot=index.get(Number(r._rowNumber));return slot&&owns(r,companyId,Number(slot.participant_id),slot.submission_id);});
+ const verified=rows.filter(r=>{const slot=index.get(Number(r._rowNumber));return slot&&owns(r,companyId,Number(slot.participant_id),slot.submission_id);});
+ // HARMONIA_NUTRITION_READBACK_V2: a missing active slot is not a confirmed zero.
+ if(verified.length!==slotList.length)fail("Ada baris nutrisi aktif yang belum dapat diverifikasi. Coba refresh; jangan input ulang.",503);
+ return verified;
 }
 
 async function picture(supabase:any,participant:any,submission:string,file:any){

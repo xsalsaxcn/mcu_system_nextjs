@@ -1,3 +1,4 @@
+import { loadCanonicalNutritionHistory } from "@/lib/wellness/nutritionHistory";
 import { companyNutritionReady, mutateCompanyNutrition, isLegacyNutrition, readCompanyNutritionRows } from "@/lib/wellness/companyNutritionRoute";
 // WELLNESS_PARTICIPANT_NUTRITION_GOOGLE_SHEET_ONLY_V402_MULTI_FOOD
 // WELLNESS_NUTRITION_IDEMPOTENCY_V126L
@@ -1082,8 +1083,9 @@ export async function GET(req: NextRequest) {
 
   if(!isLegacyNutrition(participant)){
     try{
-      const rows=await readCompanyNutritionRows(supabase,Number(participant.wellness_company_id),[Number(participant.id)]);
-      return NextResponse.json({ok:true,mode:"company_google_sheet",participant_id:participant.id,logs:googleSheetRowsToFoodLogs(rows)});
+      const history=await loadCanonicalNutritionHistory({supabase,participant});
+      if(!history.sources.google_sheet_ok)throw new Error("Riwayat belum terverifikasi.");
+      return NextResponse.json({ok:true,mode:"company_google_sheet",participant_id:participant.id,logs:history.logs,sources:history.sources},{headers:{"Cache-Control":"no-store"}});
     }catch{return NextResponse.json({ok:false,logs:[],message:"Riwayat nutrisi perusahaan belum dapat dibaca."},{status:503});}
   }
   return NextResponse.json({
@@ -1307,6 +1309,7 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
       id: `sheet_${sheetResult?.rowNumber || Date.now()}`,
       submission_id: submissionId,
       participant_id: participant.id,
+      ...(direct ? {company_id:Number(participant.wellness_company_id)} : {}),
       log_date: logDate,
       meal_type: mealType,
       food_name: foodName,

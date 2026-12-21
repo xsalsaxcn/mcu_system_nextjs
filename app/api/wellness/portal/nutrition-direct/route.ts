@@ -9,6 +9,7 @@ import {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+// HARMONIA_NUTRITION_SUMMARY_V2
 
 // WELLNESS_CANONICAL_NUTRITION_HISTORY_V105
 // Participant history now uses the same canonical loader as Coach and Admin.
@@ -57,6 +58,10 @@ export async function GET(request: NextRequest) {
       supabase,
       participant: fullParticipant,
     });
+    const managedCompany = Number(fullParticipant.wellness_company_id)>0 && Number(fullParticipant.wellness_company_id)!==2;
+    if(managedCompany && history.sources.google_sheet_ok !== true) {
+      return NextResponse.json({ok:false,message:"Riwayat nutrisi perusahaan belum berhasil dimuat. Coba refresh kembali."},{status:503,headers:{"Cache-Control":"no-store"}});
+    }
     const today = canonicalNutritionJakartaDate();
     const logs = history.logs || [];
     const todayLogs = logs.filter(

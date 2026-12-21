@@ -29,6 +29,7 @@ import { isListedWellnessCompany, WELLNESS_COMPANY_LIST_URL } from "@/lib/wellne
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { filterOperationalRowsForProgram } from "@/lib/wellness/programWindow";
 import ParticipantPortalMenu from "./_components/ParticipantPortalMenu";
 import ParticipantSetupTarget from "./_components/ParticipantSetupTarget";
 import GeminiFoodPhoto, { type AppliedFoodPhoto } from "./_components/GeminiFoodPhoto";
@@ -1428,14 +1429,16 @@ export default function WellnessParticipantPortalPage() {
     null,
   );
 
+  const nutritionReadSequenceV2 = useRef(0);
   async function loadNutrition() {
+    const sequence=++nutritionReadSequenceV2.current;
     const result = await fetch("/api/wellness/participant/nutrition", {
       cache: "no-store",
     })
       .then((response) => response.json())
       .catch(() => ({ ok: false, logs: [] }));
 
-    if (result.ok) {
+    if (result.ok && sequence===nutritionReadSequenceV2.current) {
       setNutritionLogs(result.logs || []);
     }
   }
@@ -1902,6 +1905,7 @@ export default function WellnessParticipantPortalPage() {
   }
 
   async function logout() {
+    nutritionReadSequenceV2.current++;
     await fetch("/api/wellness/participant/me", {
       method: "DELETE",
     }).catch(() => null);
@@ -2287,15 +2291,22 @@ export default function WellnessParticipantPortalPage() {
     }
 
     if (result.ok) {
-      const successMessage = "Laporan nutrisi berhasil tersimpan.";
+      const successMessage = Number(participant?.wellness_company_id)>0 && Number(participant?.wellness_company_id)!==2
+        ? "Laporan nutrisi berhasil tersimpan untuk tanggal "+(result.log?.log_date || submittedForm.log_date)+"."
+        : "Laporan nutrisi berhasil tersimpan.";
       setMessage(successMessage);
 
       if (result.log) {
-        setNutritionLogs((previous) => [result.log, ...previous]);
+        // Server has verified the write. An older in-flight history response must not erase it.
+        nutritionReadSequenceV2.current++;
+        setNutritionLogs((previous) => [result.log, ...previous.filter(row =>
+          !result.log.submission_id || (row?.submission_id || row?.raw_payload?.["Submission ID"]) !== result.log.submission_id)]);
+        if (Number(participant?.wellness_company_id)>0 && Number(participant?.wellness_company_id)!==2) void loadNutrition();
       }
 
       setNutritionForm((previous) => ({
         ...previous,
+        ...(Number(participant?.wellness_company_id)>0 && Number(participant?.wellness_company_id)!==2 ? {log_date: todayDate()} : {}),
         meal_type: "",
         food_name: "",
         portion: "",
@@ -3959,6 +3970,10 @@ function HomeTab({
   });
 
   const [nutritionLoading, setNutritionLoading] = useState(false);
+  const [nutritionReadErrorV2,setNutritionReadErrorV2] = useState("");
+  const nutritionReadRefV2 = useRef(0);
+  const streakReadRefV2 = useRef(0);
+  const isManagedNutritionV2 = Number(participant?.wellness_company_id)>0 && Number(participant?.wellness_company_id)!==2;
   const initialParticipantStreakV126M26 =
     verifiedParticipantStreakV126M26(
       {
@@ -4150,6 +4165,7 @@ function HomeTab({
   async function loadParticipantStreakV126M23() {
     if (!participantId) return null;
 
+    const sequence=++streakReadRefV2.current;
     const requestStreak = async () => {
       try {
         const response = await fetch(
@@ -4178,7 +4194,8 @@ function HomeTab({
     }
 
     // A failed refresh must never replace a valid initial streak with zero.
-    if (result?.ok && verified) {
+    if (result?.ok && verified && sequence===streakReadRefV2.current &&
+      (!isManagedNutritionV2 || result?.sources?.nutrition?.google_sheet_ok!==false)) {
       setParticipantStreakV126M23(verified);
       setCoachTargets((previous) => ({
         ...previous,
@@ -4197,6 +4214,7 @@ function HomeTab({
   async function loadDirectNutrition() {
     if (!participantId) return;
 
+    const sequence=++nutritionReadRefV2.current;
     setNutritionLoading(true);
 
     const result = await fetch(
@@ -4206,12 +4224,21 @@ function HomeTab({
       .then((response) => response.json())
       .catch(() => null);
 
-    if (result?.ok) {
+    if(sequence!==nutritionReadRefV2.current)return;
+    if (result?.ok && (!isManagedNutritionV2 || (Number(result.participant_id)===participantId && result?.sources?.google_sheet_ok===true))) {
       setDirectNutrition(result);
+      setNutritionReadErrorV2("");
+    } else if(isManagedNutritionV2) {
+      setNutritionReadErrorV2("Data nutrisi belum berhasil dimuat. Jumlah terakhir yang tersedia belum tentu lengkap; coba Refresh Nutrisi, jangan input ulang.");
     }
 
-    await loadParticipantStreakV126M23();
-    setNutritionLoading(false);
+    if(isManagedNutritionV2) {
+      setNutritionLoading(false);
+      void loadParticipantStreakV126M23();
+    } else {
+      await loadParticipantStreakV126M23();
+      if(sequence===nutritionReadRefV2.current)setNutritionLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -4219,8 +4246,13 @@ function HomeTab({
     loadCoachTargets();
   }, [participantId]);
 
+  const managedWorkoutRefreshSignatureV2 = useRef(JSON.stringify(workoutItems || []));
   useEffect(() => {
-    void loadParticipantStreakV126M23();
+    const workoutSignature = JSON.stringify(workoutItems || []);
+    if (!isManagedNutritionV2 || managedWorkoutRefreshSignatureV2.current !== workoutSignature) {
+      void loadParticipantStreakV126M23();
+    }
+    managedWorkoutRefreshSignatureV2.current = workoutSignature;
   }, [participantId, workoutItems]);
 
   const latestClinical =
@@ -4230,12 +4262,15 @@ function HomeTab({
 
   // V73: ringkasan harian harus hanya memakai log pada tanggal hari ini.
   // Riwayat terakhir tetap tersedia di tab History, tetapi tidak dibawa ke kartu hari ini.
-  const nutritionSourceRows =
-    Array.isArray(directNutrition?.logs) && directNutrition.logs.length > 0
+  // An authoritative empty list means deleted/no submissions, NOT permission to resurrect old local rows.
+  const managedVerifiedV2 = isManagedNutritionV2 && directNutrition?.ok &&
+    Number(directNutrition.participant_id)===participantId && directNutrition?.sources?.google_sheet_ok===true;
+  const nutritionSourceRows = isManagedNutritionV2
+    ? filterOperationalRowsForProgram(participant, (managedVerifiedV2 ? directNutrition.logs : nutritionLogs || [])
+        .filter((row:any)=>Number(row.participant_id)===participantId && Number(row.company_id ?? row.raw_payload?.["Company ID"])===Number(participant.wellness_company_id)), "", "", ["log_date"])
+    : Array.isArray(directNutrition?.logs) && directNutrition.logs.length > 0
       ? directNutrition.logs
-      : Array.isArray(nutritionLogs)
-        ? nutritionLogs
-        : [];
+      : Array.isArray(nutritionLogs) ? nutritionLogs : [];
   const todayKeyV73 = todayDate();
   const todayNutritionRowsV73 = nutritionSourceRows.filter(
     (item: any) => nutritionLogDateV73(item) === todayKeyV73,
@@ -4256,7 +4291,11 @@ function HomeTab({
       nutritionMealKeyV73(item, index),
     ),
   );
-  const todayRowCount = todayMealKeysV73.size;
+  // New company: the canonical streak engine counts each verified submission, not distinct meal labels.
+  const todayRowCount = isManagedNutritionV2 ? todayNutritionRowsV73.length : todayMealKeysV73.size;
+  const latestPreviousNutritionDateV2 = isManagedNutritionV2 && managedVerifiedV2 && todayRowCount===0
+    ? nutritionSourceRows.map((row:any)=>nutritionLogDateV73(row)).filter((date:string)=>date && date<todayKeyV73).sort().at(-1)
+    : "";
 
   const mealLogs = todayNutritionRowsV73;
   const mealTitle = "Nutrisi Hari Ini";
@@ -4319,12 +4358,10 @@ function HomeTab({
     weightTarget > 0
       ? weightTargetProgress(latestWeight, baselineWeight, weightTarget)
       : 0;
-  const streakNutritionRowsV126M24 =
+  const streakNutritionRowsV126M24 = isManagedNutritionV2 ? nutritionSourceRows :
     Array.isArray(directNutrition?.logs) && directNutrition.logs.length > 0
       ? directNutrition.logs
-      : Array.isArray(nutritionLogs)
-        ? nutritionLogs
-        : [];
+      : Array.isArray(nutritionLogs) ? nutritionLogs : [];
 
   const participantMomentum = useMemo(
     () =>
@@ -4406,12 +4443,15 @@ function HomeTab({
       ...participantMomentumCanonicalV126M23,
       days: (participantMomentumCanonicalV126M23.days || []).map((day: any) => {
         const localDay = localByDate.get(day.date) as any;
-        if (!localDay || !localActivityDates.has(day.date)) return day;
-
+        if (!localDay) return day;
+        const localActivity = localActivityDates.has(day.date);
+        // Same verified Log Date history for new-company nutrition cards and 7-day chart.
+        // Never overwrite canonical success dates, points or workout/streak rules.
         return {
           ...day,
-          workoutCalories: asNumber(localDay.workoutCalories),
-          steps: asNumber(localDay.steps),
+          ...(isManagedNutritionV2 && (managedVerifiedV2 || nutritionSourceRows.length>0) ?
+            {nutritionCount:asNumber(localDay.nutritionCount),nutritionCalories:asNumber(localDay.nutritionCalories)} : {}),
+          ...(localActivity ? {workoutCalories:asNumber(localDay.workoutCalories),steps:asNumber(localDay.steps)} : {}),
         };
       }),
     };
@@ -4419,6 +4459,7 @@ function HomeTab({
     participantMomentumCanonicalV126M23,
     participantMomentum,
     JSON.stringify(workoutItems || []),
+    isManagedNutritionV2, managedVerifiedV2, nutritionSourceRows.length,
   ]);
 
   const todayWorkoutBreakdownV126M31 = useMemo(() => {
@@ -4535,6 +4576,16 @@ function HomeTab({
           </button>
         </div>
 
+        {isManagedNutritionV2 && (nutritionReadErrorV2 || !managedVerifiedV2) ? (
+          <div role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+            {nutritionReadErrorV2 || "Sedang memverifikasi riwayat nutrisi. Angka sementara belum final."}
+          </div>
+        ) : null}
+        {latestPreviousNutritionDateV2 ? (
+          <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
+            Nutrisi terakhir tercatat pada {latestPreviousNutritionDateV2}. Ringkasan hari ini hanya menghitung tanggal {todayKeyV73} (WIB).
+          </p>
+        ) : null}
         {googleFitActiveCaloriesUnavailable ? (
           <div className="mt-5 rounded-[1.5rem] border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-bold leading-5 text-blue-900">
             <div>
@@ -5571,7 +5622,10 @@ function NutritionTab({
   // Riwayat memakai seluruh data yang tersedia. Filter tanggal hanya mengubah
   // tampilan dan tidak menghapus data historis.
   const nutritionHistorySource =
-    Array.isArray(directNutrition?.logs) && directNutrition.logs.length > 0
+    Number(participant?.wellness_company_id)>0 && Number(participant?.wellness_company_id)!==2 &&
+    directNutrition?.ok && directNutrition?.sources?.google_sheet_ok===true && Number(directNutrition.participant_id)===participantId
+      ? (directNutrition.logs || [])
+      : Array.isArray(directNutrition?.logs) && directNutrition.logs.length > 0
       ? directNutrition.logs
       : Array.isArray(directNutrition?.latest_logs) &&
           directNutrition.latest_logs.length > 0
