@@ -5228,6 +5228,7 @@ function NutritionTab({
 
   const legacyNutritionRouteVerified=Number(participant?.wellness_company_id)===2;
   const [aiFood,setAiFood]=useState<AppliedFoodPhoto|null>(null);
+  const [aiReviewPending,setAiReviewPending]=useState(false);
   const [foodMaster, setFoodMaster] = useState<any[]>([]);
   const [foodSuggestionOpen, setFoodSuggestionOpen] = useState(false);
   const [portionMap, setPortionMap] = useState<Record<string, string>>({});
@@ -5579,6 +5580,7 @@ function NutritionTab({
     : historyLogs.slice(0, 8);
 
   async function submitNutritionSmart() {
+    if (aiReviewPending) { setFormNotice("Konfirmasi hasil foto atau pilih Gunakan input manual terlebih dahulu."); return; }
     if(!legacyNutritionRouteVerified){setFormNotice("Routing penyimpanan perusahaan belum terverifikasi.");return;}
     const errors: Record<string, string> = {};
     if (!clean(form.log_date)) errors.log_date = "Tanggal belum diisi.";
@@ -5847,9 +5849,9 @@ function NutritionTab({
             </div>
           ) : null}
 
-          {aiFood ? <div className="rounded-xl bg-teal-50 p-3 text-xs font-bold text-teal-900">Estimasi foto Gemini telah dikonfirmasi: {fmtNumber(totalEstimatedCalories,0)} kkal. Data bukan hasil pengukuran langsung.</div> : <CompactAutoFoodBreakdownV43 foods={parsedFoods} onChangePortion={changePortion} onChangeQuantity={changeQuantity}/>}
+          {aiFood ? <div className="rounded-xl bg-teal-50 p-3 text-xs font-bold text-teal-900">Estimasi foto Gemini telah dikonfirmasi: {fmtNumber(totalEstimatedCalories,0)} kkal. Data bukan hasil pengukuran langsung.</div> : aiReviewPending ? <div className="rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-800">Periksa hasil foto di bawah, lalu konfirmasi untuk menggunakan makanan dan kalori yang sudah dikoreksi.</div> : <CompactAutoFoodBreakdownV43 foods={parsedFoods} onChangePortion={changePortion} onChangeQuantity={changeQuantity}/>}
           <GeminiFoodPhoto photo={photo} setPhoto={setPhoto} disabled={savingSmart} applied={Boolean(aiFood)}
-            onInvalidate={()=>setAiFood(null)}
+            onInvalidate={()=>setAiFood(null)} onReviewPendingChange={setAiReviewPending}
             onApply={value=>{setAiFood(value);setValue("food_name",value.items.map(r=>r.name).join(", "));setFoodSuggestionOpen(false);setFieldErrors(previous=>({...previous,food_name:""}));}}/>
           <label className="grid gap-2 text-xs font-black text-slate-700">
             Catatan
@@ -5862,7 +5864,7 @@ function NutritionTab({
           </label>
 
           <div className="rounded-[1.4rem] bg-teal-50 p-3 text-[11px] font-bold leading-5 text-teal-900">
-            {aiFood ? "Estimasi AI ditinjau peserta dan tidak dianggap sebagai nilai dari Master KaloriData." : "Jika tidak menggunakan AI, makanan tetap dicocokkan dengan Master KaloriData."}
+            {aiFood ? "Hasil foto ditinjau peserta, termasuk koreksi dari referensi makanan jika dipilih. Disimpan sebagai estimasi foto yang telah ditinjau." : "Jika tidak menggunakan AI, makanan tetap dicocokkan dengan Master KaloriData."}
           </div>
 
           {formNotice ? (
@@ -5885,14 +5887,14 @@ function NutritionTab({
             type="button"
             onClick={submitNutritionSmart}
             disabled={
-              savingSmart || !legacyNutritionRouteVerified ||
+              savingSmart || aiReviewPending || !legacyNutritionRouteVerified ||
               (aiFood ? !aiFood.saveAllowed : (foodMasterLoading && !foodBreakdownReadyV126M105))
             }
             className="w-full rounded-[1.4rem] bg-teal-600 px-5 py-4 text-sm font-black text-white shadow-lg shadow-teal-100 disabled:opacity-50"
           >
             {savingSmart
               ? "Menyimpan..."
-              : !legacyNutritionRouteVerified || (aiFood && !aiFood.saveAllowed) ? "Penyimpanan belum terverifikasi" : !aiFood && foodMasterLoading && !foodBreakdownReadyV126M105
+              : !legacyNutritionRouteVerified || (aiFood && !aiFood.saveAllowed) ? "Penyimpanan belum terverifikasi" : aiReviewPending ? "Konfirmasi hasil foto dahulu" : !aiFood && foodMasterLoading && !foodBreakdownReadyV126M105
                 ? "Mencari KaloriData..."
                 : "Simpan Nutrisi"}
           </button>
