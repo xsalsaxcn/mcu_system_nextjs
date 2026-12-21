@@ -30,6 +30,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ParticipantPortalMenu from "./_components/ParticipantPortalMenu";
+import ParticipantSetupTarget from "./_components/ParticipantSetupTarget";
 import AchievementChartsTab from "./_components/AchievementChartsTab";
 import WorkoutLogResponsive from "./_components/WorkoutLogResponsive";
 import SupportChatPanel from "@/components/wellness/SupportChatPanel";
@@ -74,7 +75,8 @@ type PortalTab =
   | "profile"
   | "chat"
   | "support"
-  | "charts";
+  | "charts"
+  | "setup-target";
 
 function clean(value: any) {
   return String(value ?? "").trim();
@@ -1307,6 +1309,26 @@ export default function WellnessParticipantPortalPage() {
   }, [companyListRetryV3]);
 
   const [participant, setParticipant] = useState<any>(null);
+  const [selfTargetAccessV1,setSelfTargetAccessV1]=useState<{id:string;enabled:boolean}>({id:"",enabled:false});
+  const selfTargetParticipantIdV1=String(participant?.id || "");
+  const selfTargetEnabledV1=Boolean(selfTargetParticipantIdV1 && selfTargetAccessV1.id===selfTargetParticipantIdV1 && selfTargetAccessV1.enabled);
+  useEffect(()=>{
+    if (!selfTargetParticipantIdV1) return;
+    let alive=true;
+    const check=async()=>{
+      try {
+        const r=await fetch("/api/wellness/participant/setup-target?access=1",{cache:"no-store"});
+        const j=await r.json();
+        if(alive)setSelfTargetAccessV1({id:selfTargetParticipantIdV1,enabled:r.ok && j.ok===true && j.enabled===true});
+      } catch { if(alive)setSelfTargetAccessV1({id:selfTargetParticipantIdV1,enabled:false}); }
+    };
+    void check();
+    window.addEventListener("focus",check);
+    return ()=>{alive=false;window.removeEventListener("focus",check);};
+  },[selfTargetParticipantIdV1]);
+  useEffect(()=>{
+    if(activeTab==="setup-target" && !selfTargetEnabledV1)setActiveTab("home");
+  },[activeTab,selfTargetEnabledV1]);
   const [fitnessSettings, setFitnessSettings] = useState<any>(null);
   const [integrations, setIntegrations] = useState<any[]>([]);
   const [fitnessLastSyncAt, setFitnessLastSyncAt] = useState<
@@ -2688,6 +2710,7 @@ export default function WellnessParticipantPortalPage() {
           activeTab={activeTab}
           onChangeTab={setActiveTab}
           onLogout={logout}
+          selfTargetEnabled={selfTargetEnabledV1}
           participant={participant}
         />
       ) : null}
@@ -2832,7 +2855,7 @@ export default function WellnessParticipantPortalPage() {
                     </label>
 
                     {loginCompanyV1 && !loginReadyV1 ? <p role="alert" className="text-sm text-amber-800">Metode login belum tersedia. Muat ulang halaman atau hubungi admin.</p> : null}
-                    {openEmailLoginV1 ? <p className="text-xs font-bold text-teal-800">Email yang diizinkan: {loginDomainsV1.map(d => "@"+d).join(", ")}</p> : null}
+                    {openEmailLoginV1 ? <p className="text-xs font-bold text-teal-800">Domain yang diterima: {loginDomainsV1.join(", ")}</p> : null}
                     {codeLoginV1 ? <label className="grid gap-2 text-sm font-black text-slate-700">
                       Kode Karyawan
                       <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 shadow-sm transition focus-within:border-teal-400 focus-within:ring-4 focus-within:ring-teal-100">
@@ -2967,6 +2990,10 @@ export default function WellnessParticipantPortalPage() {
                 fitnessLastSyncSnapshot={fitnessLastSyncSnapshot}
                 pointSummary={pointSummary}
               />
+            ) : null}
+
+            {activeTab === "setup-target" && selfTargetEnabledV1 ? (
+              <ParticipantSetupTarget key={selfTargetParticipantIdV1} onSaved={async()=>{await loadMe({background:true});}} />
             ) : null}
 
             {activeTab === "nutrition" ? (

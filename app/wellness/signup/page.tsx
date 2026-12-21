@@ -81,7 +81,7 @@ export default function WellnessSignupPage() {
   useEffect(() => {
     if (step !== "request") return;
     setMessage(registrationUnavailable ? "Pendaftaran belum tersedia. Hubungi admin." :
-      openRegistration ? `Daftar dengan email perusahaan: ${domains.map(d => "@" + d).join(", ")}. Verifikasi OTP wajib.` :
+      openRegistration ? `Domain yang diterima: ${domains.join(", ")}. Verifikasi OTP wajib.` :
       selectedCompany ? "Masukkan No Karyawan yang sudah didaftarkan oleh admin Wellness." : "Pilih perusahaan untuk melihat metode pendaftaran.");
   }, [form.company_id, openRegistration, registrationUnavailable, step, domains.join(",")]);
 

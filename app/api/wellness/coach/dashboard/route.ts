@@ -650,7 +650,7 @@ export async function GET(request: NextRequest) {
             .from("wellness_coach_notes")
             .select("*")
             .in("participant_id", participantIds)
-            .eq("topic", "Target Wellness")
+            .in("topic", ["Target Wellness", "Target Wellness - Mandiri"])
             .order("id", { ascending: false })
             .limit(5000),
           supabase

@@ -1,5 +1,6 @@
 // WELLNESS_COMPANY_ISOLATION_V126C_FINAL
 import { NextRequest, NextResponse } from "next/server";
+import { getParticipantFromPortalSession } from "@/lib/wellness/portalAuth";
 import { createClient } from "@supabase/supabase-js";
 import { postSupportWebhook } from "@/lib/wellness/supportServer";
 import { buildCoachGroupUnitMap, matchingCoachAssignment } from "@/lib/wellness/coachGroupAccess";
@@ -192,6 +193,12 @@ export async function GET(request: NextRequest) {
         { status: 400 },
       );
     }
+    // Existing target/notes reader must not expose self-targets to other participants.
+    const sessionParticipant = await getParticipantFromPortalSession(supabase, request);
+    if (!sessionParticipant?.id || Number(sessionParticipant.is_active)===0)
+      return NextResponse.json({ok:false,message:"Session peserta belum aktif."},{status:401});
+    if (Number(sessionParticipant.id)!==participantId)
+      return NextResponse.json({ok:false,message:"Akses peserta tidak sesuai."},{status:403});
 
     const { data: allNotes, error: notesError } = await supabase
       .from("wellness_coach_notes")
@@ -301,6 +308,12 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+    // Existing target/notes reader must not expose self-targets to other participants.
+    const sessionParticipant = await getParticipantFromPortalSession(supabase, request);
+    if (!sessionParticipant?.id || Number(sessionParticipant.is_active)===0)
+      return NextResponse.json({ok:false,message:"Session peserta belum aktif."},{status:401});
+    if (Number(sessionParticipant.id)!==participantId)
+      return NextResponse.json({ok:false,message:"Akses peserta tidak sesuai."},{status:403});
 
     if (action === "send_chat") {
       const message = clean(body.message);

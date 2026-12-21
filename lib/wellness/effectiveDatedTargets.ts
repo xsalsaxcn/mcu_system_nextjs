@@ -183,6 +183,7 @@ export function buildEffectiveTargetTimeline(params: {
 }): WellnessTargetTimeline {
   const participantId = pointNumber(params.participant?.id);
   const parsedRows = (params.notes || [])
+    .filter((note:any) => note?.topic !== "Target Wellness - Mandiri" || (participantId > 0 && pointNumber(note?.self_target_owner_id) === participantId && pointNumber(note?.participant_id) === participantId && note?.coach_user_id == null))
     .map((note: any) => ({
       note,
       values: parseWellnessTargetNote(note),
@@ -203,7 +204,21 @@ export function buildEffectiveTargetTimeline(params: {
       return pointNumber(a.note?.id) - pointNumber(b.note?.id);
     });
 
-  const fallback = historicalBaseline(params.participant, parsedRows);
+  // WELLNESS_PARTICIPANT_SELF_TARGET_V1: freeze the pre-self baseline only for
+  // authenticated participant-owned revisions. Legacy/coach-only histories are unchanged.
+  const selfBaselineNote = parsedRows.filter(item =>
+    pointNumber(item.note?.self_target_owner_id) === participantId &&
+    participantId > 0 && item.note?.coach_user_id == null &&
+    item.note?.topic === "Target Wellness - Mandiri" && item.note?.self_target_baseline
+  ).sort((a,b)=>pointNumber(a.note?.id)-pointNumber(b.note?.id))[0];
+  const storedBaseline = selfBaselineNote?.note?.self_target_baseline;
+  const baselineFields = ["nutrition","workout","steps","duration_minutes","weight_kg"] as const;
+  const validSelfBaseline = storedBaseline && baselineFields.every(key =>
+    typeof storedBaseline[key] === "number" && Number.isFinite(storedBaseline[key]) && storedBaseline[key] >= 0
+  );
+  const fallback = validSelfBaseline
+    ? {nutrition:storedBaseline.nutrition,workout:storedBaseline.workout,steps:storedBaseline.steps,duration_minutes:storedBaseline.duration_minutes,weight_kg:storedBaseline.weight_kg}
+    : historicalBaseline(params.participant, parsedRows);
   const groupState: Partial<WellnessTargetValues> = {};
   const individualState: Partial<WellnessTargetValues> = {};
   const otherState: Partial<WellnessTargetValues> = {};

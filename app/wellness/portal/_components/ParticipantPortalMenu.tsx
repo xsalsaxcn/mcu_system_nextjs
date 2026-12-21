@@ -27,7 +27,8 @@ type PortalTab =
   | "profile"
   | "chat"
   | "support"
-  | "charts";
+  | "charts"
+  | "setup-target";
 
 type MenuItem = {
   key: PortalTab;
@@ -44,6 +45,13 @@ const menuItems: MenuItem[] = [
     shortLabel: "Home",
     description: "Dashboard wellness pribadi",
     emoji: "🏠",
+  },
+  {
+    key: "setup-target",
+    label: "Setup Target",
+    shortLabel: "Target",
+    description: "Atur target aktivitas, nutrisi dan berat badan pribadi",
+    emoji: "🎯",
   },
   {
     key: "nutrition",
@@ -127,11 +135,13 @@ export default function ParticipantPortalMenu({
   onChangeTab,
   onLogout,
   participant,
+  selfTargetEnabled = false,
 }: {
   activeTab: PortalTab;
   onChangeTab: (tab: PortalTab) => void;
   onLogout: () => void;
   participant?: any;
+  selfTargetEnabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -561,7 +571,7 @@ export default function ParticipantPortalMenu({
             <div className="flex-1 overflow-y-auto bg-[#fff8ef] p-4">
               <div className="grid gap-3">
                 {menuItems.map((item) => {
-                  if (item.key === "support") return null;
+                  if (item.key === "support" || (item.key === "setup-target" && !selfTargetEnabled)) return null;
 
                   if (item.key === "chat") {
                     const chatActive =

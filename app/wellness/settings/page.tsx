@@ -589,6 +589,12 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
   const [groupUnitId, setGroupUnitId] = useState<string>(String(policy?.group_unit_id || ""));
   const disabled = loading || !editable || !ready;
   const savedOpen = ready && policy?.mode === "open_domain";
+  const activeDomains: string[] = savedOpen && Array.isArray(policy?.domains) ? policy.domains : [];
+  const draftDomains=domains.split(",").map(d=>d.trim().toLowerCase().replace(/^@/,"")).filter(Boolean);
+  const draftChanged=mode!==(savedOpen?"open_domain":"import_only") ||
+    (mode==="open_domain" && (JSON.stringify(draftDomains)!==JSON.stringify(activeDomains) || kelompokId!==String(policy?.kelompok_id||"") || groupUnitId!==String(policy?.group_unit_id||"")));
+  const missingDomain=mode==="open_domain"&&!draftDomains.length;
+
   const signupPath = `/wellness/signup?company_id=${encodeURIComponent(companyId)}`;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -605,6 +611,11 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
       <p className="mt-1 text-sm font-semibold text-slate-500">{companyName}</p>
       {!ready ? <p className="mt-3 text-sm font-bold text-amber-700">Setting pendaftaran belum siap. Hubungi Administrator.</p> : <>
         <p className="mt-3 text-xs font-bold text-teal-800">Status tersimpan: {savedOpen ? "Pendaftaran terbuka (domain email)" : "Peserta ditentukan / import"}</p>
+        <div className="mt-3 rounded-xl border border-teal-100 bg-teal-50 px-3 py-3">
+          <p className="text-xs font-black text-teal-900">Domain yang diterima: {activeDomains.length ? activeDomains.join(", ") : savedOpen ? "Belum terkonfirmasi" : "Belum ada (mode import)"}</p>
+          <p className="mt-1 text-xs text-teal-800">Domain portal aktual: {portalMode==="open_domain" && portalDomains?.length ? portalDomains.join(", ") : portalMode==="import_only" ? "— (mode import)" : "Belum terkonfirmasi"}</p>
+        </div>
+        {draftChanged ? <p role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-800">Perubahan belum disimpan. Portal masih mengikuti pengaturan tersimpan. {missingDomain ? "Isi domain email terlebih dahulu." : mode==="open_domain"&&!kelompokId ? "Pilih kelompok tujuan." : "Klik Simpan Metode Pendaftaran untuk mengaktifkan perubahan."}</p> : null}
         <p className="mt-1 text-xs font-bold text-slate-600">Mode portal aktual: {portalMode === "open_domain" ? "Email perusahaan + OTP" : portalMode === "import_only" ? "Kode Karyawan + email + OTP" : "Belum terkonfirmasi"}</p>
         {portalMode && (portalMode !== (savedOpen ? "open_domain" : "import_only") || (savedOpen && JSON.stringify(portalDomains || []) !== JSON.stringify(policy?.domains || []))) ? <p role="alert" className="mt-2 text-xs font-bold text-amber-800">Setting tersimpan dan mode portal belum sesuai. Cek ulang status portal; jangan buat perusahaan duplikat.</p> : null}
         <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -637,14 +648,14 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
           </label>
           <p className="text-xs text-slate-500">Peserta login menggunakan email perusahaan dan OTP, tanpa kode karyawan. Tanggal mulai program adalah hari aktivasi (WIB).</p>
         </div> : null}
-        {editable ? <button type="button" disabled={disabled || (mode === "open_domain" && (!domains.trim() || !kelompokId))} onClick={() => save({ mode, domains: domains.split(",").map(d => d.trim()).filter(Boolean), kelompokId, groupUnitId })} className="mt-4 w-full rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Metode Pendaftaran</button> : null}
+        {editable ? <button type="button" disabled={disabled || (mode === "open_domain" && (missingDomain || !kelompokId))} onClick={() => save({ mode, domains: draftDomains, kelompokId, groupUnitId })} className="mt-4 w-full rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Metode Pendaftaran</button> : null}
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           {savedOpen ? <>
             <a href={signupPath} target="_blank" rel="noopener noreferrer" className="rounded-2xl bg-teal-50 p-3 text-center text-sm font-bold text-teal-800">Buka Pendaftaran</a>
             <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin + signupPath); setCopied(true); } catch { setCopied(false); } }} className="rounded-2xl border border-teal-200 p-3 text-sm font-bold text-teal-800">{copied ? "Link tersalin" : "Salin Link Pendaftaran"}</button>
           </> : <a href={`/wellness/import?company_id=${encodeURIComponent(companyId)}`} className="rounded-2xl bg-teal-50 p-3 text-center text-sm font-bold text-teal-800">Import Data Peserta</a>}
         </div>
-        <p className="mt-3 text-xs text-slate-500">Mode ini mengatur login dan pendaftaran. Mode terbuka memerlukan email domain yang diizinkan dan tercatat unik; peserta yang sudah terdaftar tidak perlu daftar ulang.</p>
+        <p className="mt-3 text-xs text-slate-500">Mode terbuka mengaktifkan login tanpa kode, pendaftaran mandiri, dan menu Setup Target pribadi. Perubahan berlaku setelah disimpan dan domain terkonfirmasi.</p>
       </>}
     </section>
   );
