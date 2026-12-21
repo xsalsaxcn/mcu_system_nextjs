@@ -429,7 +429,7 @@ export default function ParticipantPortalMenu({
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-black uppercase tracking-[0.18em] text-orange-500">
-              Harmony Health
+              <img src="/wellness-pwa/harmonia-participant.png" alt="" aria-hidden="true" className="mr-2 inline-block h-6 w-6 rounded-lg bg-white object-contain align-middle" />HARMONIA
             </div>
             <div className="truncate text-base font-black text-slate-950">
               {activeItem.emoji}{" "}
@@ -760,7 +760,7 @@ export default function ParticipantPortalMenu({
               </button>
 
               <div className="mt-3 text-center text-[11px] font-bold leading-5 text-slate-400">
-                Harmony Health App · Participant Portal
+                HARMONIA · Participant Portal
               </div>
             </div>
           </aside>

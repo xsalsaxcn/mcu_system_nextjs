@@ -4,18 +4,18 @@ import WellnessIosInstallPrompt from "@/components/wellness/WellnessIosInstallPr
 import "./wellness-ios.css";
 
 export const metadata: Metadata = {
-  applicationName: "Harmony Health Wellness",
+  applicationName: "HARMONIA",
   title: {
-    default: "Harmony Health Wellness",
-    template: "%s | Harmony Health Wellness",
+    default: "HARMONIA",
+    template: "%s | HARMONIA",
   },
   description:
-    "Portal Wellness Harmony Health untuk peserta, coach, perusahaan, dan admin.",
+    "Portal Wellness HARMONIA untuk peserta, coach, perusahaan, dan admin.",
   manifest: "/wellness-manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Harmony Wellness",
+    title: "HARMONIA",
     startupImage: [],
   },
   formatDetection: {
@@ -24,19 +24,19 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       {
-        url: "/wellness-pwa/icon-192.png",
+        url: "/wellness-pwa/harmonia-icon-192.png",
         sizes: "192x192",
         type: "image/png",
       },
       {
-        url: "/wellness-pwa/icon-512.png",
+        url: "/wellness-pwa/harmonia-icon-512.png",
         sizes: "512x512",
         type: "image/png",
       },
     ],
     apple: [
       {
-        url: "/wellness-pwa/apple-touch-icon.png",
+        url: "/wellness-pwa/harmonia-apple-touch-icon.png",
         sizes: "180x180",
         type: "image/png",
       },

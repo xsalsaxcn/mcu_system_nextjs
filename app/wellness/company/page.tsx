@@ -335,7 +335,7 @@ export default function WellnessCompanyPortalPage() {
         <section className="mx-auto max-w-md overflow-hidden rounded-[2rem] bg-white shadow-2xl shadow-slate-950/30">
           <div className="bg-gradient-to-br from-indigo-950 via-blue-800 to-teal-600 p-6 text-white">
             <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/70">
-              Harmony Health
+              <img src="/wellness-pwa/harmonia-participant.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA
             </div>
             <h1 className="mt-2 text-3xl font-black leading-tight">
               Portal Perusahaan
@@ -414,7 +414,7 @@ export default function WellnessCompanyPortalPage() {
       <main className="min-h-screen bg-[#f4fbfa] px-4 py-8 text-slate-950">
         <section className="mx-auto max-w-lg rounded-[2rem] bg-white p-6 shadow-xl shadow-slate-200/60">
           <div className="text-[10px] font-black uppercase tracking-[0.18em] text-teal-600">
-            Harmony Health
+            <img src="/wellness-pwa/harmonia-participant.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA
           </div>
           <h1 className="mt-2 text-3xl font-black">Pilih Perusahaan</h1>
           <p className="mt-2 text-sm font-bold leading-6 text-slate-500">

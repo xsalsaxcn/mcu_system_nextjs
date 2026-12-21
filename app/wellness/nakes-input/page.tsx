@@ -1574,7 +1574,7 @@ function WellnessNakesInput({
           <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-blue-600 px-5 py-3 text-white md:px-7">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-[11px] font-black uppercase tracking-[0.2em] text-cyan-50">
-                Harmony Health • Form Klinis NAKES
+                HARMONIA • Form Klinis NAKES
               </div>
               <span className="rounded-full bg-white/15 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide ring-1 ring-white/25">
                 Direct Link
@@ -1585,8 +1585,8 @@ function WellnessNakesInput({
           <div className="grid gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-center md:p-7">
             <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-teal-50 ring-1 ring-teal-100">
               <Image
-                src="/wellness-pwa/icon-192.png"
-                alt="Harmony Health"
+                src="/wellness-pwa/harmonia-participant.png"
+                alt="HARMONIA"
                 width={64}
                 height={64}
                 className="h-14 w-14 object-contain"

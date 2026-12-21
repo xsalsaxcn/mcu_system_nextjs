@@ -180,12 +180,12 @@ export default function WellnessSignupPage() {
         <div className="relative z-10">
           <div className="mb-6 text-center">
             <img
-              src="/wellness-pwa/icon-192.png"
-              alt="Harmony Health"
-              className="mx-auto h-20 w-20 rounded-[1.6rem] shadow-xl shadow-blue-950/10"
+              src="/wellness-pwa/harmonia-participant.png"
+              alt="HARMONIA"
+              className="mx-auto h-20 w-20 rounded-[1.6rem] shadow-xl shadow-blue-950/10 object-contain"
             />
             <div className="mt-4 text-2xl font-black tracking-tight text-slate-950">
-              Harmony Health
+              HARMONIA
             </div>
             <div className="mt-1 text-xs font-black uppercase tracking-[0.2em] text-teal-600">
               Wellness Participant Portal

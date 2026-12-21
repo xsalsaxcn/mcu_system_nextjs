@@ -1071,7 +1071,7 @@ export default function AdminMonitoringNakesPage() {
 
               <div className="min-w-0">
                 <div className="text-[9px] font-black uppercase tracking-[0.18em] text-emerald-700">
-                  Harmony Health Admin
+                  <img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA Admin
                 </div>
 
                 <h1 className="truncate text-lg font-black text-slate-950 sm:text-xl">
@@ -1734,7 +1734,7 @@ export default function AdminMonitoringNakesPage() {
         </section>
 
         <footer className="mt-6 text-center text-[10px] font-bold text-slate-400">
-          Harmony Health · Monitoring NAKES · Read-only
+          HARMONIA · Monitoring NAKES · Read-only
         </footer>
       </div>
     </main>

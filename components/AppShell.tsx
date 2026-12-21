@@ -1,5 +1,6 @@
 "use client";
 
+import { HarmoniaShellBrandIcon, HarmoniaShellBrandName } from "@/components/wellness/HarmoniaShellBrand"; // HARMONIA_WELLNESS_BRANDING_V1
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { SessionUser } from "@/lib/shared/types";
@@ -298,7 +299,7 @@ function MenuDrawer({ groups }: { groups: typeof adminMenuGroups }) {
           >
             <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-blue-700 via-indigo-700 to-slate-950 px-5 py-5 text-white">
               <div>
-                <div className="text-base font-black">Harmony Health App</div>
+                <div className="text-base font-black"><HarmoniaShellBrandName /></div>
                 <div className="mt-1 text-xs font-semibold text-blue-100">
                   Navigasi layanan
                 </div>
@@ -474,13 +475,13 @@ export default function AppShell({
               href={homeHref}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-slate-900 text-sm font-black text-white shadow-sm md:h-12 md:w-12"
             >
-              HHA
+              <HarmoniaShellBrandIcon />
             </a>
 
             <div className="min-w-0">
               <a href={homeHref} className="group block">
                 <div className="truncate text-xl font-black tracking-tight text-slate-900 group-hover:text-blue-700 md:text-2xl">
-                  Harmony Health App
+                  <HarmoniaShellBrandName />
                 </div>
               </a>
               <div className="mt-0.5 truncate text-xs font-semibold text-slate-500 md:text-sm">

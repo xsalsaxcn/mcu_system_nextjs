@@ -31,15 +31,15 @@ export default function InstallIosPage() {
         <header className="bg-gradient-to-br from-[#042e66] via-[#0b4b91] to-[#138c8c] px-6 py-7 text-white">
           <div className="flex items-center gap-4">
             <img
-              src="/wellness-pwa/apple-touch-icon.png"
-              alt="Harmony Wellness"
+              src="/wellness-pwa/harmonia-participant.png"
+              alt="HARMONIA"
               width={72}
               height={72}
-              className="h-[72px] w-[72px] rounded-[22px] shadow-lg ring-2 ring-white/20"
+              className="h-[72px] w-[72px] rounded-[22px] shadow-lg ring-2 ring-white/20 object-contain"
             />
             <div>
               <p className="m-0 text-xs font-black uppercase tracking-[0.16em] text-blue-100">
-                Harmony Health
+                HARMONIA
               </p>
               <h1 className="mt-1 text-2xl font-black leading-tight">
                 Pasang Wellness di iPhone
@@ -54,7 +54,7 @@ export default function InstallIosPage() {
         <div className="space-y-5 p-5 sm:p-7">
           {standalone ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold leading-6 text-emerald-800">
-              Harmony Wellness sudah dibuka dalam mode aplikasi di perangkat ini.
+              HARMONIA sudah dibuka dalam mode aplikasi di perangkat ini.
             </div>
           ) : (
             <>
@@ -69,7 +69,7 @@ export default function InstallIosPage() {
                   "Pada panel Share, geser ke bawah lalu pilih Add to Home Screen atau Tambahkan ke Layar Utama.",
                   "Jika opsi belum ada, pilih Edit Actions di bagian paling bawah lalu aktifkan Add to Home Screen.",
                   "Aktifkan Open as Web App atau Buka sebagai App Web, kemudian tekan Add atau Tambah.",
-                  "Buka ikon Harmony Wellness dari Home Screen. Aplikasi akan masuk ke halaman pilihan portal.",
+                  "Buka ikon HARMONIA dari Home Screen. Aplikasi akan masuk ke halaman pilihan portal.",
                 ].map((step, index) => (
                   <li
                     key={step}

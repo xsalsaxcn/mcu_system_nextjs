@@ -43,14 +43,14 @@ export default function WellnessHomePage() {
           <div className="bg-gradient-to-br from-[#042e66] via-[#0b4b91] to-[#159b8f] px-6 pb-8 pt-7 text-white sm:px-9 sm:pb-10 sm:pt-9">
             <div className="flex flex-col items-center text-center">
               <img
-                src="/wellness-pwa/apple-touch-icon.png"
-                alt="Harmony Health Wellness"
+                src="/wellness-pwa/harmonia-participant.png"
+                alt="HARMONIA"
                 width={96}
                 height={96}
-                className="h-24 w-24 rounded-[1.8rem] shadow-2xl ring-4 ring-white/20"
+                className="h-24 w-24 rounded-[1.8rem] shadow-2xl ring-4 ring-white/20 object-contain"
               />
               <p className="mt-5 text-xs font-black uppercase tracking-[0.22em] text-cyan-100">
-                Harmony Health
+                HARMONIA
               </p>
               <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
                 Wellness Portal

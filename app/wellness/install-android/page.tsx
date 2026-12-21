@@ -13,11 +13,11 @@ export default function InstallAndroidPage() {
         <header className="bg-gradient-to-br from-[#042e66] via-[#0b4b91] to-[#138c8c] px-6 py-8 text-white">
           <div className="flex items-center gap-4">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-[1.6rem] bg-white/15 text-4xl font-black shadow-xl ring-4 ring-white/15">
-              H
+              <img src="/wellness-pwa/harmonia-participant.png" alt="HARMONIA" width={80} height={80} className="h-full w-full rounded-[1.6rem] bg-white object-contain" />
             </div>
             <div>
               <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-100">
-                Harmony Health
+                HARMONIA
               </p>
               <h1 className="mt-2 text-3xl font-black tracking-tight">
                 Install Android
@@ -73,7 +73,7 @@ export default function InstallAndroidPage() {
             href="/wellness"
             className="flex min-h-12 w-full items-center justify-center rounded-2xl border border-slate-200 bg-white px-5 text-sm font-black text-slate-700"
           >
-            Kembali ke Harmony Wellness
+            Kembali ke HARMONIA
           </a>
         </div>
       </section>

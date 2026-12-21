@@ -381,7 +381,7 @@ export default function WellnessSupportAdminPage() {
             <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-slate-950 via-blue-900 to-teal-600 p-5 text-white">
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/65">
-                  Harmony Health
+                  <img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA
                 </div>
                 <div className="mt-1 text-xl font-black">Menu Admin</div>
                 <div className="mt-1 text-xs font-bold text-white/75">

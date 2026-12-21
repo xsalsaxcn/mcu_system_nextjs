@@ -300,8 +300,8 @@ export default function WellnessUsersAdminPage() {
               <div className="flex items-center gap-3">
                 <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white/15">
                   <Image
-                    src="/wellness-pwa/icon-192.png"
-                    alt="Harmony Health"
+                    src="/wellness-pwa/harmonia-admin.png"
+                    alt="HARMONIA"
                     width={56}
                     height={56}
                     className="h-12 w-12 object-contain"
@@ -310,7 +310,7 @@ export default function WellnessUsersAdminPage() {
 
                 <div>
                   <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/65">
-                    Harmony Health Admin
+                    HARMONIA Admin
                   </div>
                   <h1 className="mt-1 text-2xl font-black">
                     Manajemen User Wellness

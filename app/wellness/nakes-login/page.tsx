@@ -86,7 +86,7 @@ export default function WellnessNakesLoginPage() {
         <section className="w-full overflow-hidden rounded-[2rem] border border-white/80 bg-white shadow-2xl shadow-slate-300/50">
           <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-blue-600 px-6 py-5 text-white">
             <div className="text-[10px] font-black uppercase tracking-[0.2em] text-white/75">
-              Harmony Health
+              HARMONIA
             </div>
             <div className="mt-1 text-xl font-black">Portal NAKES</div>
           </div>
@@ -95,8 +95,8 @@ export default function WellnessNakesLoginPage() {
             <div className="flex flex-col items-center text-center">
               <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-3xl bg-teal-50 ring-1 ring-teal-100">
                 <Image
-                  src="/wellness-pwa/icon-192.png"
-                  alt="Harmony Health"
+                  src="/wellness-pwa/harmonia-participant.png"
+                  alt="HARMONIA"
                   width={80}
                   height={80}
                   className="h-16 w-16 object-contain"

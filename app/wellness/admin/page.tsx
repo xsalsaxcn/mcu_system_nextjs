@@ -1449,7 +1449,7 @@ export default function WellnessAdminMobilePage() {
         <section className="mx-auto max-w-md overflow-hidden rounded-[2rem] bg-white shadow-2xl shadow-slate-950/30">
           <div className="bg-gradient-to-br from-slate-950 via-blue-800 to-teal-600 p-6 text-white">
             <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/70">
-              Harmony Health
+              <img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA
             </div>
             <h1 className="mt-2 text-3xl font-black leading-tight">
               Portal Admin
@@ -1699,7 +1699,7 @@ export default function WellnessAdminMobilePage() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/65">
-                    Harmony Health Admin Portal
+                    <img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA Admin Portal
                   </div>
                   <h1 className="mt-1 break-words text-2xl font-black leading-tight">
                     Halo, {clean(admin.name).split(/\s+/)[0] || "Admin"}
@@ -1780,7 +1780,7 @@ export default function WellnessAdminMobilePage() {
           <section className="flex items-center justify-between gap-3 rounded-[1.2rem] border border-slate-100 bg-white px-3.5 py-3 shadow-sm">
             <div className="min-w-0">
               <div className="text-[9px] font-black uppercase tracking-[0.15em] text-teal-600">
-                Harmony Health Admin
+                <img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA Admin
               </div>
               <h1 className="mt-0.5 break-words text-lg font-black leading-tight text-slate-950">
                 {titleByView[view]}
@@ -3631,7 +3631,7 @@ export default function WellnessAdminMobilePage() {
           <button type="button" aria-label="Tutup menu" onClick={() => setMenuOpen(false)} className="absolute inset-0 bg-slate-950/55" />
           <aside className="absolute bottom-2 right-2 top-2 flex w-[min(22rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-[1.8rem] bg-white shadow-2xl">
             <div className="flex items-start justify-between gap-3 bg-gradient-to-br from-slate-950 via-blue-900 to-teal-600 p-5 text-white">
-              <div><div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/65">Harmony Health</div><div className="mt-1 text-xl font-black">Menu Admin</div><div className="mt-1 break-words text-xs font-bold text-white/75">{admin.name}</div></div>
+              <div><div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/65"><img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA</div><div className="mt-1 text-xl font-black">Menu Admin</div><div className="mt-1 break-words text-xs font-bold text-white/75">{admin.name}</div></div>
               <button type="button" onClick={() => setMenuOpen(false)} className="rounded-full bg-white/15 px-3 py-2 text-xs font-black">Tutup</button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-3">

@@ -207,7 +207,7 @@ export default function WellnessAdminStreakDiagnosticPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/65">
-                Harmony Health Admin · Read-only
+                <img src="/wellness-pwa/harmonia-admin.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA Admin · Read-only
               </div>
               <h1 className="mt-1 text-2xl font-black sm:text-3xl">
                 🔎 Diagnostik Streak

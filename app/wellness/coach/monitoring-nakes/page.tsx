@@ -729,7 +729,7 @@ export default function CoachMonitoringNakesPage() {
             <div className="flex min-w-0 items-center gap-3">
               <a href="/wellness/coach" className="flex h-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-700 transition hover:bg-slate-50">← Coach</a>
               <div className="min-w-0">
-                <div className="text-[9px] font-black uppercase tracking-[0.18em] text-teal-700">Harmony Health Coach</div>
+                <div className="text-[9px] font-black uppercase tracking-[0.18em] text-teal-700"><img src="/wellness-pwa/harmonia-participant.png" alt="" aria-hidden="true" className="mr-2 inline-block h-7 w-7 rounded-lg bg-white object-contain align-middle" />HARMONIA Coach</div>
                 <h1 className="truncate text-lg font-black text-slate-950 sm:text-xl">Monitoring NAKES</h1>
               </div>
             </div>
