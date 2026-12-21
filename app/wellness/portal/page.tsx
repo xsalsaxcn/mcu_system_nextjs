@@ -2979,6 +2979,11 @@ export default function WellnessParticipantPortalPage() {
                       Sign Up
                     </Link>
                   </div>
+                  {/* HARMONIA_PUBLIC_PRIVACY_LINKS_V2 */}
+                  <nav aria-label="Privasi HARMONIA" className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-semibold">
+                    <a href="/harmonia-privacy-policy.html" className="text-teal-700 underline underline-offset-4">Kebijakan Privasi</a>
+                    <a href="/harmonia-delete-account.html" className="text-teal-700 underline underline-offset-4">Penghapusan Akun dan Data</a>
+                  </nav>
                 </div>
               </div>
             </section>
