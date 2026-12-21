@@ -283,7 +283,7 @@ export async function GET(request: NextRequest) {
     };
     try {
       bulkNakesSheet = await fetchWellnessGoogleSheetRows({
-        limit: 12000,
+        limit: 12000, participantIds,
       });
     } catch (error: any) {
       bulkNakesSheet = {

@@ -622,7 +622,7 @@ export async function GET(request: NextRequest) {
       ]);
     }
 
-    const sheetResult = await fetchWellnessGoogleSheetRows({ limit: 20000 }).catch(
+    const sheetResult = await fetchWellnessGoogleSheetRows({ limit: 20000, participantIds }).catch(
       () => ({ rows: [] }),
     );
 

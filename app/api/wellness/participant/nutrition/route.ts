@@ -1,3 +1,4 @@
+import { companyNutritionReady, mutateCompanyNutrition, isLegacyNutrition, readCompanyNutritionRows } from "@/lib/wellness/companyNutritionRoute";
 // WELLNESS_PARTICIPANT_NUTRITION_GOOGLE_SHEET_ONLY_V402_MULTI_FOOD
 // WELLNESS_NUTRITION_IDEMPOTENCY_V126L
 // WELLNESS_NUTRITION_DELETE_V126M
@@ -1067,7 +1068,7 @@ function buildSheetRow(params: {
 }
 
 export async function GET(req: NextRequest) {
-  const { participant } = await getParticipant(req);
+  const { supabase, participant } = await getParticipant(req);
 
   if (!participant?.id) {
     return NextResponse.json(
@@ -1079,6 +1080,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  if(!isLegacyNutrition(participant)){
+    try{
+      const rows=await readCompanyNutritionRows(supabase,Number(participant.wellness_company_id),[Number(participant.id)]);
+      return NextResponse.json({ok:true,mode:"company_google_sheet",participant_id:participant.id,logs:googleSheetRowsToFoodLogs(rows)});
+    }catch{return NextResponse.json({ok:false,logs:[],message:"Riwayat nutrisi perusahaan belum dapat dibaca."},{status:503});}
+  }
   return NextResponse.json({
     ok: true,
     mode: "google_sheet_only",
@@ -1130,19 +1137,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    // Existing route always appends to the one legacy webhook. Fail closed for new tenants.
-    // The legacy company ID is the verified production catalog ID 2; never infer from client fields.
-    if(Number(participant.wellness_company_id)!==2){
-      return NextResponse.json({ok:false,message:"Routing penyimpanan nutrisi perusahaan ini belum terverifikasi. Data tidak dikirim ke spreadsheet perusahaan lain."},{status:409});
-    }
-    assertWebhookConfigured();
+    const direct = !isLegacyNutrition(participant);
+    if(direct && !await companyNutritionReady(supabase,participant))return NextResponse.json({ok:false,message:"Routing nutrisi perusahaan belum aktif. Administrator perlu mengaktifkan Sheet perusahaan."},{status:409});
+    if(!direct)assertWebhookConfigured();
 
     const { body, photo } = await parseRequestBody(req);
 
     const aiRequested=body.nutrition_ai_mode==="gemini_photo_reviewed_v1";
     let aiResult:ReturnType<typeof buildAiNutritionResult>|null=null;
     if(aiRequested){
-      if(!foodAiLegacySaveAllowed(participant)||!verifyFoodReceipt(participant,body.nutrition_ai_receipt)){
+      if((direct ? !await companyNutritionReady(supabase,participant) : !foodAiLegacySaveAllowed(participant))||!verifyFoodReceipt(participant,body.nutrition_ai_receipt)){
         return NextResponse.json({ok:false,message:"Estimasi AI sudah kedaluwarsa atau penyimpanan belum terverifikasi. Analisis ulang atau gunakan input manual."},{status:409});
       }
       try{aiResult=buildAiNutritionResult(validateFoodPhotoItems(JSON.parse(body.nutrition_ai_items||"null")));}
@@ -1251,7 +1255,7 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
     let photoResult: any = null;
     let photoWarning = "";
 
-    if (photo) {
+    if (photo && !direct) {
       try {
         photoResult = await uploadNutritionPhoto({
           photo,
@@ -1280,7 +1284,7 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
       photoResult,
     });
 
-    const sheetResult = await postToWebhook(
+    const sheetResult:any = direct ? await mutateCompanyNutrition(supabase,participant,"create",submissionId,sheetRow,photo) : await postToWebhook(
       {
         sheet: getSheetName(),
         row: sheetRow,
@@ -1297,6 +1301,8 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
       },
     );
 
+    if(direct&&sheetResult.photoUrl){photoResult={previewUrl:sheetResult.photoUrl,driveUrl:sheetResult.photoUrl};}
+    if(direct)photoWarning=sheetResult.photoWarning||"";
     const returnedLog = {
       id: `sheet_${sheetResult?.rowNumber || Date.now()}`,
       submission_id: submissionId,
@@ -1376,6 +1382,7 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
         limit: 10000,
       });
 
+      if(direct && !sheetRead.ok)throw Error("Riwayat nutrisi belum terkonfirmasi.");
       const rows = googleSheetRowsToFoodLogs(sheetRead?.rows || []).filter(
         (row: any) => {
           const sameParticipant =
@@ -1521,6 +1528,15 @@ export async function DELETE(req: NextRequest) {
 
   try {
     const body = await req.json().catch(() => ({}));
+    if(!isLegacyNutrition(participant)){
+      const id=clean(body.submission_id||body.submissionId);
+      const deleted=await mutateCompanyNutrition(supabase,participant,"delete",id,{});
+      const point=await supabase.from("wellness_point_logs").delete().eq("participant_id",Number(participant.id)).eq("point_key","nutrition_input_"+id);
+      const date=clean(deleted.oldDate||body.log_date||body.date).slice(0,10);
+      let pointWarning=point.error?"Point belum tersinkron.": "";
+      try{if(date)await refreshCompanyNutritionBonus(supabase,participant,date);}catch{pointWarning="Bonus nutrisi belum dapat disinkronkan.";}
+      return NextResponse.json({ok:true,deleted:true,deleted_any:true,message:"Nutrisi berhasil dihapus dari Sheet perusahaan.",point_warning:pointWarning});
+    }
     const requestedSource = clean(body?.source).toLowerCase();
     const requestedMirrorId = pointNumber(
       body?.mirror_id || body?.supabase_id || body?.id,
@@ -1986,7 +2002,9 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    assertWebhookConfigured();
+    const direct=!isLegacyNutrition(participant);
+    if(direct && !await companyNutritionReady(supabase,participant))return NextResponse.json({ok:false,message:"Routing nutrisi perusahaan belum aktif."},{status:409});
+    if(!direct)assertWebhookConfigured();
 
     const { body, photo } =
       await parseRequestBody(req);
@@ -2123,7 +2141,7 @@ export async function PATCH(req: NextRequest) {
     let photoResult: any = null;
     let photoWarning = "";
 
-    if (photo) {
+    if (photo && !direct) {
       try {
         photoResult = await uploadNutritionPhoto({
           photo,
@@ -2199,6 +2217,14 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    if(direct){
+      const result=await mutateCompanyNutrition(supabase,participant,"edit",submissionId,updates,photo);
+      const moved=await supabase.from("wellness_point_logs").update({log_date:logDate}).eq("participant_id",Number(participant.id)).eq("point_key","nutrition_input_"+submissionId);
+      let pointWarning=moved.error?"Tanggal point belum tersinkron.":"";
+      try{for(const date of new Set([result.oldDate,logDate].filter(Boolean)))await refreshCompanyNutritionBonus(supabase,participant,String(date));}
+      catch{pointWarning="Bonus nutrisi belum dapat disinkronkan.";}
+      return NextResponse.json({ok:true,updated:true,calories,photo_updated:Boolean(photo),photo_warning:result.photoWarning||null,point_warning:pointWarning,message:"Data nutrisi berhasil diperbarui di Sheet perusahaan."});
+    }
     const result =
       await postToWebhook(
         {
@@ -2302,4 +2328,15 @@ export async function PATCH(req: NextRequest) {
       { status: 500 },
     );
   }
+}
+
+
+// Exact new-company nutrition reads, unchanged existing point policy.
+async function refreshCompanyNutritionBonus(supabase:any,participant:any,date:string){
+  const rows=googleSheetRowsToFoodLogs(await readCompanyNutritionRows(supabase,Number(participant.wellness_company_id),[Number(participant.id)]))
+   .filter(row=>String(row.log_date)===date);
+  const total=rows.reduce((sum,row)=>sum+pointNumber(row.total_calories),0);
+  const targets=await resolveParticipantPointTargets(supabase,participant,date);
+  return setDailyPoint({supabase,participant,logDate:date,pointKey:"nutrition_daily_bonus",sourceType:"nutrition_daily_bonus",sourceId:null,
+   points:nutritionDailyBonusPoints({totalCalories:total,calorieLimit:targets.nutrition,hasNutritionInput:rows.length>0}),description:"Rekalkulasi bonus nutrisi"});
 }

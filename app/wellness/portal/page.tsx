@@ -5232,7 +5232,17 @@ function NutritionTab({
       0,
   );
 
-  const legacyNutritionRouteVerified=Number(participant?.wellness_company_id)===2;
+  const [companyNutritionRouteReady,setCompanyNutritionRouteReady]=useState(false);
+  useEffect(()=>{
+    if(!participantId)return;
+    const controller=new AbortController();
+    setCompanyNutritionRouteReady(false);
+    fetch("/api/wellness/participant/food-photo-ai",{cache:"no-store",signal:controller.signal}).then(r=>r.json()).then(j=>{
+      if(!controller.signal.aborted)setCompanyNutritionRouteReady(j.ok===true&&j.save_allowed===true);
+    }).catch(()=>{});
+    return()=>controller.abort();
+  },[participantId,participant?.wellness_company_id]);
+  const legacyNutritionRouteVerified=Number(participant?.wellness_company_id)===2||companyNutritionRouteReady;
   const [aiFood,setAiFood]=useState<AppliedFoodPhoto|null>(null);
   const [aiReviewPending,setAiReviewPending]=useState(false);
   const [foodMaster, setFoodMaster] = useState<any[]>([]);
@@ -5888,7 +5898,7 @@ function NutritionTab({
             </div>
           ) : null}
 
-          {!legacyNutritionRouteVerified?<p className="rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-900">Preview nutrisi tersedia. Penyimpanan menunggu routing Google Sheets perusahaan terverifikasi.</p>:null}
+          {!legacyNutritionRouteVerified?<p className="rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-900">Penyimpanan menunggu administrator mengaktifkan routing nutrisi perusahaan. Input manual tidak memerlukan AI.</p>:null}
           <button
             type="button"
             onClick={submitNutritionSmart}

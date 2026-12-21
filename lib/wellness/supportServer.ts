@@ -204,6 +204,29 @@ export function actorWebhookPayload(actor: SupportActor) {
 }
 
 export async function postSupportWebhook(action: string, payload: Record<string, any> = {}) {
+  // New company support/profile records cannot fall through to the Guntner workbook.
+  // Legacy support is preserved; new-company support/profile integration is not activated in this nutrition release.
+  if(action.startsWith("companyCoach") && payload.companyId && Number(payload.companyId)!==2)
+    throw new Error("Routing chat perusahaan belum aktif.");
+  if(payload.actorType==="company" && payload.actorId && Number(payload.actorId)!==2)
+    throw new Error("Routing profil/support perusahaan belum aktif.");
+  if(payload.actorType==="participant"){
+    const ids=(Array.isArray(payload.actorIds)?payload.actorIds:payload.actorId?[payload.actorId]:[]).map(Number).filter((id:number)=>Number.isSafeInteger(id)&&id>0);
+    if(ids.length){
+      const allowed:number[]=[];
+      const supabase=adminClient();
+      for(let start=0;start<ids.length;start+=200){
+        const r=await supabase.from("wellness_participants").select("id").eq("wellness_company_id",2).in("id",ids.slice(start,start+200));
+        if(r.error)throw new Error("Scope support belum terkonfirmasi.");
+        allowed.push(...(r.data||[]).map((p:any)=>Number(p.id)));
+      }
+      if(Array.isArray(payload.actorIds)){
+        if(!allowed.length)return {ok:true,profiles:[]};
+        payload={...payload,actorIds:allowed.map(String)};
+      }else if(!allowed.includes(Number(payload.actorId)))throw new Error("Routing profil/support peserta belum aktif.");
+    }else if(Array.isArray(payload.actorIds))return {ok:true,profiles:[]};
+  }
+
   return postToWellnessWebhook({
     action,
     marker: "WELLNESS_SUPPORT_CHAT_GOOGLE_SHEET_V61",

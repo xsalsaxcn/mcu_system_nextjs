@@ -1,3 +1,4 @@
+import {readCompanyNutritionRows} from "./companyNutritionRoute";
 // WELLNESS_COMPANY_ISOLATION_V126C_FINAL
 // WELLNESS_CANONICAL_NUTRITION_HISTORY_V105
 // WELLNESS_NUTRITION_GOOGLE_SHEET_ONLY_V126M3A
@@ -480,7 +481,7 @@ function normalizeSheetFood(
     ]),
   );
   const matched = matchFoodCalories(mealText, foodIndex);
-  const calories = directCalories > 0 ? directCalories : matched.totalCalories;
+  const calories = row["Marker"]==="HARMONIA_COMPANY_NUTRITION_V1" ? parseNumber(row["Kalori Makanan"]) : directCalories > 0 ? directCalories : matched.totalCalories;
   const uploadPhoto = findColumn(row, [
     "upload foto makanan",
     "foto makanan",
@@ -493,6 +494,7 @@ function normalizeSheetFood(
     id: `sheet-${participantId}-${row.__row_index}`,
     original_id: row.__row_index,
     google_sheet_row_number: Number(row.__row_index || 0),
+    submission_id: clean(row["Submission ID"]),
     participant_id: participantId,
     participant_code: clean(participant?.code),
     // Log Date is mandatory for achievement history.
@@ -512,7 +514,7 @@ function normalizeSheetFood(
     photo_url: normalizeGoogleDriveImageUrl(previewPhoto || uploadPhoto),
     notes: findColumn(row, ["catatan nutrisi", "notes", "catatan"]),
     source: "google_sheet",
-    source_detail: "Form Responses CSV",
+    source_detail: row["Marker"]==="HARMONIA_COMPANY_NUTRITION_V1"?"Form Responses Company Sheet":"Form Responses CSV",
     created_at: submissionDate,
     updated_at: submissionDate,
     matched_foods: matched.matched,
@@ -815,6 +817,12 @@ export async function loadCanonicalNutritionHistories(params: {
     (item) => participantId(item) > 0,
   );
   const participantIds = participants.map(participantId);
+  const legacyParticipants=participants.filter(x=>Number(x.wellness_company_id||x.company_id)===2);
+  const directGroups=new Map<number,number[]>();
+  for(const p of participants){
+    const cid=Number(p.wellness_company_id||p.company_id);
+    if(cid>0&&cid!==2)directGroups.set(cid,[...(directGroups.get(cid)||[]),participantId(p)]);
+  }
   const [dbRows, foodMasterRows, sheet] = await Promise.all([
     loadDbRows(
       params.supabase,
@@ -823,8 +831,15 @@ export async function loadCanonicalNutritionHistories(params: {
     params.foodMasterRows
       ? Promise.resolve(params.foodMasterRows)
       : loadFoodMaster(params.supabase),
-    fetchSheetRows(),
+    legacyParticipants.length?fetchSheetRows():Promise.resolve({ok:true,message:"",rows:[] as Record<string,string>[]}),
   ]);
+  let directOk=true;
+  const directRows:Record<string,string>[]=[];
+  for(const [companyId,ids] of directGroups){
+    try{directRows.push(...await readCompanyNutritionRows(params.supabase,companyId,ids));}
+    catch{directOk=false;}
+  }
+  const legacyIndexes=buildParticipantIndexes(legacyParticipants);
 
   const indexes = buildParticipantIndexes(participants);
   const foodIndex = buildFoodIndex(foodMasterRows || []);
@@ -846,9 +861,14 @@ export async function loadCanonicalNutritionHistories(params: {
   }
 
   let unmatchedSheetRows = 0;
-  for (const row of sheet.rows || []) {
+  const directSet = new Set(directRows);
+  for (const row of [...(sheet.rows||[]),...directRows]) {
     if (!rowLooksLikeNutrition(row)) continue;
-    const participant = matchSheetParticipant(row, participants, indexes);
+    const direct=directSet.has(row);
+    const participant = direct
+      ? indexes.byId.get(Number(row["Participant ID"]))
+      : matchSheetParticipant(row,legacyParticipants,legacyIndexes);
+    if(direct && Number(participant?.wellness_company_id||participant?.company_id)!==Number(row["Company ID"]))continue;
     if (!participant) {
       unmatchedSheetRows += 1;
       continue;
@@ -869,8 +889,8 @@ export async function loadCanonicalNutritionHistories(params: {
       logs: dedupeCanonicalNutritionLogs(staged.get(id) || []),
       sources: {
         supabase_rows: dbCount.get(id) || 0,
-        google_sheet_ok: sheet.ok,
-        google_sheet_message: sheet.message,
+        google_sheet_ok: sheet.ok && directOk,
+        google_sheet_message: directOk?sheet.message:"Riwayat Sheet perusahaan belum dapat dimuat.",
         google_sheet_rows: sheetCount.get(id) || 0,
         unmatched_google_sheet_rows: unmatchedSheetRows,
       },
@@ -881,8 +901,8 @@ export async function loadCanonicalNutritionHistories(params: {
     byParticipantId,
     sources: {
       supabase_rows: [...dbCount.values()].reduce((sum, value) => sum + value, 0),
-      google_sheet_ok: sheet.ok,
-      google_sheet_message: sheet.message,
+      google_sheet_ok: sheet.ok && directOk,
+      google_sheet_message: directOk?sheet.message:"Riwayat Sheet perusahaan belum dapat dimuat.",
       google_sheet_rows: [...sheetCount.values()].reduce((sum, value) => sum + value, 0),
       unmatched_google_sheet_rows: unmatchedSheetRows,
     },

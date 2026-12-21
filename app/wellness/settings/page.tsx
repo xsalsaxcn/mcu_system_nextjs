@@ -685,6 +685,32 @@ function CompanySheetSetupCard({companyId,companyName,config,connection,draft,re
   const verifyDisabled = disabled || !ready || !draftReady || !config?.ready || !inputId || inputId !== savedId;
   // WELLNESS_COMPANY_SHEET_ROUTING_PROBE_V1
   const [probeLoading, setProbeLoading] = useState(false);
+  const [nutritionRoute, setNutritionRoute] = useState<any>(null);
+  const [routeBusy, setRouteBusy] = useState(false);
+  const [routeError, setRouteError] = useState("");
+  const canManageRoute = !disabled && !routeBusy && !!inputId && !!draft?.spreadsheet_id && inputId===draft.spreadsheet_id && inputId===connection?.spreadsheet_id && !!config?.ready;
+  async function manageNutritionRoute(mode:"status"|"reset"|"activate"){
+    if(!canManageRoute)return;
+    let confirmation="";
+    if(mode!=="status"){
+      if(nutritionRoute?.spreadsheetId!==inputId||nutritionRoute?.active)return;
+      const phrase=(mode==="reset"?"RESET SALINAN ":"AKTIFKAN NUTRISI ")+companyId;
+      const explanation=mode==="reset"?
+        "Hapus SELURUH tab lama di spreadsheet SALINAN ini dan buat hanya Form Responses kosong. Riwayat versi dan Apps Script salinan mungkin tetap ada. Jangan gunakan tombol ini pada file yang berisi data sah.":
+        "Aktifkan routing nutrisi ke spreadsheet perusahaan ini. File harus bersih. Jangan mengubah, menyortir atau menyisipkan baris pada tab yang dikelola sistem.";
+      confirmation=window.prompt(explanation+"\n\nPerusahaan: "+companyName+"\nSheet ID: "+inputId+"\nKetik "+phrase+" untuk melanjutkan.")||"";
+      if(confirmation!==phrase)return;
+    }
+    setRouteBusy(true);setRouteError("");
+    try{
+      const res=await fetch("/api/wellness/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"company_nutrition_admin",companyId,mode,confirmation,expectedSheetId:inputId}),cache:"no-store"});
+      const j=await res.json();const r=j.nutritionRoute??j.data?.nutritionRoute;
+      if(!res.ok||!j.ok||!r||r.spreadsheetId!==inputId||String(r.companyId)!==companyId)throw Error(j.message||"Status routing belum terkonfirmasi.");
+      setNutritionRoute(r);if(mode!=="status")setProbeResult(null);
+    }catch(e:unknown){setRouteError(e instanceof Error?e.message:"Pemeriksaan routing gagal.");setNutritionRoute(null);}
+    finally{setRouteBusy(false);}
+  }
+
   const [probeResult, setProbeResult] = useState<any>(null);
   const [probeError, setProbeError] = useState("");
   const probeDisabled = disabled || probeLoading || !ready || !draftReady || !config?.ready ||
@@ -717,7 +743,7 @@ function CompanySheetSetupCard({companyId,companyName,config,connection,draft,re
   return <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
     <div className="text-xl font-black text-slate-900">Integrasi Google Sheets</div>
     {legacy ? <p className="mt-3 rounded-2xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">Integrasi legacy dilindungi. Apps Script yang sudah berjalan tidak diubah.</p> : <>
-      <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Routing submission belum aktif. Draft link dapat disimpan sekarang; jangan input data kesehatan asli sebelum routing terverifikasi.</p>
+      <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">{nutritionRoute?.active&&nutritionRoute.spreadsheetId===inputId?"Routing nutrisi aktif. Modul submission lainnya tetap menunggu integrasi khusus.":"Verifikasi dan aktifkan routing nutrisi sebelum menerima data peserta."}</p>
       {!draftReady ? <p className="mt-3 text-xs font-bold text-amber-700">SQL draft belum terpasang. Link dapat diketik, tetapi belum bisa disimpan.</p> : null}
       {!ready ? <p className="mt-3 text-xs font-bold text-amber-700">SQL koneksi Google Sheets belum siap.</p> : null}
       {Array.isArray(config?.missing) && config.missing.length ? <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
@@ -734,8 +760,8 @@ function CompanySheetSetupCard({companyId,companyName,config,connection,draft,re
         <input id="company-sheet-url" type="url" required maxLength={2048} value={url} disabled={disabled} onChange={e=>setUrl(e.target.value)}
           placeholder="https://docs.google.com/spreadsheets/d/..." className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm" />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <button type="submit" disabled={disabled || !draftReady || !url.trim()} className="rounded-2xl bg-teal-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Link (Draft)</button>
-          <button type="button" disabled={verifyDisabled} onClick={async()=>{setMessage("");await verify(url,setMessage);}} className="rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Cek Akses & Simpan Koneksi</button>
+          <button type="submit" disabled={disabled || routeBusy || !draftReady || !url.trim()} className="rounded-2xl bg-teal-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Link (Draft)</button>
+          <button type="button" disabled={verifyDisabled || routeBusy} onClick={async()=>{setMessage("");await verify(url,setMessage);}} className="rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Cek Akses & Simpan Koneksi</button>
         </div>
       </form>
       {inputId && inputId !== savedId ? <p className="mt-2 text-xs text-slate-500">Simpan link sebagai draft terlebih dahulu sebelum memeriksa akses.</p> : null}
@@ -750,8 +776,21 @@ function CompanySheetSetupCard({companyId,companyName,config,connection,draft,re
         <div className="break-words">{connection.spreadsheet_title}</div>
         <div className="break-all text-xs">ID: {connection.spreadsheet_id}</div>
         <div>Tab Form Responses: {connection.tab_exists ? "Ada" : "Belum ada"}</div>
-        <div className="text-xs">Status: setup saja, bukan tujuan submission aktif.</div>
-        <button type="button" disabled={probeDisabled} onClick={runRoutingProbe} className="mt-3 w-full rounded-2xl bg-teal-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{probeLoading ? "Menguji Sheet..." : "Uji Routing Dummy"}</button>
+        <div className="text-xs">Status: {nutritionRoute?.active&&nutritionRoute.spreadsheetId===inputId?"Routing nutrisi aktif":"Akses terverifikasi; periksa routing nutrisi."}</div>
+        <div className="mt-3 space-y-2 rounded-xl border border-teal-200 bg-white p-3">
+          <div className="text-sm font-black">Routing Nutrisi &amp; Pembersihan Salinan</div>
+          <button type="button" disabled={!canManageRoute || probeLoading} onClick={()=>void manageNutritionRoute("status")} className="w-full rounded-xl bg-slate-900 p-3 text-white font-bold disabled:opacity-40">{routeBusy?"Memproses...":"Periksa status &amp; tab salinan"}</button>
+          {nutritionRoute&&nutritionRoute.spreadsheetId===inputId?<div className="space-y-2">
+            <div className="font-bold">{nutritionRoute.active?"AKTIF · Nutrisi":"Belum aktif"}</div>
+            {nutritionRoute.cleaned?<p className="text-teal-800 font-bold">Salinan berhasil dibersihkan. Form Responses kosong.</p>:null}
+            <div className="text-xs break-words">Tab: {(nutritionRoute.tabs||[]).join(" · ")}</div>
+            {!nutritionRoute.active?<><p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Reset hanya untuk salinan baru yang belum digunakan. Semua tab lama dihapus dan diganti satu Form Responses kosong. Riwayat versi maupun Apps Script salinan mungkin masih menyimpan data lama; file baru lebih aman.</p>
+            <button type="button" disabled={!canManageRoute || probeLoading} onClick={()=>void manageNutritionRoute("reset")} className="w-full rounded-xl bg-rose-700 p-3 text-white font-bold disabled:opacity-40">Bersihkan Salinan Sheet</button>
+            <button type="button" disabled={!canManageRoute || probeLoading} onClick={()=>void manageNutritionRoute("activate")} className="w-full rounded-xl bg-teal-700 p-3 text-white font-bold disabled:opacity-40">Aktifkan Routing Nutrisi</button></>:<p className="text-xs">Tujuan terkunci. Reset tidak tersedia setelah aktivasi. Jangan sortir atau ubah tab Form Responses secara manual.</p>}
+          </div>:null}
+          {routeError?<p role="alert" className="text-xs font-bold text-rose-700">{routeError}</p>:null}
+        </div>
+        <button type="button" disabled={probeDisabled || routeBusy} onClick={runRoutingProbe} className="mt-3 w-full rounded-2xl bg-teal-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{probeLoading ? "Menguji Sheet..." : "Uji Routing Dummy"}</button>
         <p className="mt-2 text-xs">Uji otomatis menulis, membaca, dan menghapus tab sementara. Tidak mengirim data peserta atau mengaktifkan submission asli.</p>
         {probeError ? <p role="alert" className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{probeError}</p> : null}
         {probeResult && probeResult.spreadsheetId === inputId && String(probeResult.companyId) === String(companyId) ? <div role="status" className="mt-2 rounded-xl bg-white p-3 text-sm">

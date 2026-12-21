@@ -1,3 +1,5 @@
+import {getSupabaseAdmin} from "@/lib/server/supabaseAdmin";
+import {readCompanyNutritionRows} from "./companyNutritionRoute";
 // WELLNESS_GOOGLE_SHEET_RESPONSES_V412_JAKARTA_DATE_NORMAL_FORM
 // WELLNESS_LOCAL_DATE_JAKARTA_V126M13_2
 // Read-only helper untuk dashboard/admin/portal membaca Form Responses Google Sheet.
@@ -315,7 +317,47 @@ function isHealthtalkSheetRow(row: any) {
   return Boolean(hasHealthtalkSpecificField);
 }
 
-export async function fetchWellnessGoogleSheetRows(params?: {
+type SheetReadParams = {
+  code?: string;
+  participantId?: string | number;
+  participantIds?: number[];
+  logType?: string;
+  limit?: number;
+};
+export async function fetchWellnessGoogleSheetRows(params?:SheetReadParams){
+  if(!params?.participantId&&!params?.participantIds)return fetchLegacyWellnessGoogleSheetRows(params);
+  const supabase=getSupabaseAdmin();
+  const ids=Array.from(new Set((params.participantIds||[Number(params.participantId)]).map(Number).filter(n=>Number.isSafeInteger(n)&&n>0)));
+  if(!ids.length)return {ok:true,rows:[],message:""};
+  const members:any[]=[];
+  for(let i=0;i<ids.length;i+=200){
+    const r=await supabase.from("wellness_participants").select("id,code,wellness_company_id").in("id",ids.slice(i,i+200));
+    if(r.error)return {ok:false,rows:[],message:"Scope perusahaan belum terkonfirmasi."};
+    members.push(...(r.data||[]));
+  }
+  const legacy=members.filter(p=>Number(p.wellness_company_id)===2);
+  const direct=new Map<number,number[]>();
+  for(const p of members){const c=Number(p.wellness_company_id);if(c>0&&c!==2)direct.set(c,[...(direct.get(c)||[]),Number(p.id)]);}
+  let ok=true;const rows:any[]=[];
+  if(legacy.length){
+    const r=await fetchLegacyWellnessGoogleSheetRows(params.participantId?params:{limit:params.limit,logType:params.logType});
+    ok=ok&&r.ok;
+    if(params.participantId || direct.size===0)rows.push(...r.rows);
+    else {
+      const legacyIds=new Set(legacy.map(p=>Number(p.id)));
+      const nonLegacyCodes=new Set(members.filter(p=>Number(p.wellness_company_id)!==2).map(p=>clean(p.code)));
+      const legacyCodes=new Set(legacy.map(p=>clean(p.code)).filter(code=>Boolean(code)&&!nonLegacyCodes.has(code)));
+      rows.push(...r.rows.filter((row:any)=>legacyIds.has(Number(row["Participant ID"]))||(!Number(row["Participant ID"])&&legacyCodes.has(clean(row["KODE"])))));
+    }
+  }
+  if(!params.logType||params.logType==="nutrition"){
+    for(const [companyId,participantIds] of direct){
+      try{rows.push(...await readCompanyNutritionRows(supabase,companyId,participantIds));}catch{ok=false;}
+    }
+  }
+  return {ok,rows,message:ok?"":"Sebagian riwayat spreadsheet belum terkonfirmasi."};
+}
+async function fetchLegacyWellnessGoogleSheetRows(params?: {
   code?: string;
   participantId?: string | number;
   logType?: string;
@@ -419,7 +461,7 @@ export function googleSheetRowsToFoodLogs(rows: any[] = []) {
         clean(row["Detected Foods"]) ||
         "-";
 
-      const calories = toNumberOrNull(row["Kalori Makanan"]);
+      const calories = row["Marker"]==="HARMONIA_COMPANY_NUTRITION_V1" ? (clean(row["Kalori Makanan"])!=="" && Number.isFinite(Number(row["Kalori Makanan"]))?Number(row["Kalori Makanan"]):null) : toNumberOrNull(row["Kalori Makanan"]);
       const point = toNumberOrNull(row["Total Point"]);
 
       const photoUrl =

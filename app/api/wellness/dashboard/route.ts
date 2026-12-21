@@ -1262,7 +1262,7 @@ export async function GET(req: NextRequest) {
     if (activityRes.error) throw activityRes.error;
 
     const googleSheetResult = await fetchWellnessGoogleSheetRows({
-      limit: 30000,
+      limit: 30000, participantIds,
     }).catch((error) => ({
       ok: false,
       rows: [],

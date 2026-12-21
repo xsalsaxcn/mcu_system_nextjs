@@ -275,6 +275,8 @@ export async function POST(req: NextRequest) {
       { status: 401 }
     );
   }
+  if(Number(participant.wellness_company_id)!==2)return NextResponse.json({ok:false,message:"Routing submission modul ini belum aktif untuk perusahaan Anda. Data tidak dikirim ke Sheet perusahaan lain."},{status:409});
+
 
   try {
     const { body, evidence } = await parseRequestBody(req);

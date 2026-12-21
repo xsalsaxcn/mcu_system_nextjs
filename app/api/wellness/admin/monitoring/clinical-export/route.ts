@@ -115,7 +115,7 @@ export async function GET(request:NextRequest){
   let bulkSheet:any={ok:false,rows:[],message:""};
   try{
    bulkSheet=await Promise.race([
-    fetchWellnessGoogleSheetRows({limit:12000}),
+    fetchWellnessGoogleSheetRows({limit:12000,participantIds}),
     new Promise((resolve)=>setTimeout(
      ()=>resolve({ok:false,rows:[],message:"Google Sheet NAKES timeout; export menggunakan clinical database."}),
      12000

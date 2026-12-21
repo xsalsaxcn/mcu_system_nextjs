@@ -210,6 +210,7 @@ export async function POST(req: NextRequest) {
     const allowedParticipants = await getAllowedWellnessParticipants(supabase, user);
     const participant = ensureParticipantAccess(user, participantId || Number(allowedParticipants[0]?.id || 0), allowedParticipants);
     if (!participant) return fail("Peserta tidak ditemukan atau akses ditolak.", 404);
+    if(Number(participant.wellness_company_id)!==2)return fail("Routing input admin untuk perusahaan ini belum aktif.",409);
 
     const [foodRefRes, activityRefRes] = await Promise.all([
       supabase.from("wellness_food_calories").select("*").eq("is_active", 1),

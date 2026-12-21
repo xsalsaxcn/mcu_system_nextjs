@@ -412,7 +412,7 @@ export async function GET(request: NextRequest) {
       const date = pointLogDate(row);
       return !date || (date >= fromDate && date <= toDate);
     });
-    const sheet = await fetchWellnessGoogleSheetRows({ limit: 10000 }).catch(
+    const sheet = await fetchWellnessGoogleSheetRows({ limit: 10000, participantIds:ids }).catch(
       () => ({ ok: false, rows: [] as any[] }),
     );
     const sheetHealthtalk = googleSheetRowsToHealthtalkLogs(

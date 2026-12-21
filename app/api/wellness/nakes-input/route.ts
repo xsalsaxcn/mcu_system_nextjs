@@ -1288,6 +1288,7 @@ export async function POST(req: NextRequest) {
       return fail("Peserta tidak ditemukan atau akses NAKES ditolak.", 404);
     }
 
+    if(Number(participant.wellness_company_id)!==2)return fail("Routing Mini MCU ke Sheet perusahaan ini belum aktif.",409);
     if (cleanNakesValue(body?.action) === "retry_google_sheet") {
       const historyId = Number(body?.history_id || 0);
       if (!(historyId > 0)) {

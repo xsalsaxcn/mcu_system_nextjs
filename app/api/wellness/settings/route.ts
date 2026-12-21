@@ -1,3 +1,4 @@
+import { adminNutritionSheet } from "@/lib/wellness/companyNutritionRoute";
 import { NextRequest } from "next/server";
 import { isWellnessCompanyActive, isWellnessCompanyExplicitlyInactive } from "@/lib/wellness/companyVisibility";
 import crypto from "crypto";
@@ -320,6 +321,15 @@ export async function POST(req: NextRequest) {
         if (error instanceof SheetSetupError) return fail(error.message, error.status);
         return fail("Uji Google Sheets gagal atau melewati batas waktu. Periksa tab dummy sebelum mengulang.", 503);
       }
+    }
+
+    if(action==="company_nutrition_admin"){
+      if(!canCreateWellnessCompany(user.role))return fail("Hanya Administrator dapat mengatur routing nutrisi.",403);
+      if(req.headers.get("origin")!==req.nextUrl.origin)return fail("Permintaan harus berasal dari portal administrator.",403);
+      const companyId=optionalId(body.companyId);
+      if(!companyId)return fail("Pilih perusahaan yang valid.",400);
+      try{return ok({nutritionRoute:await adminNutritionSheet(supabase,companyId,clean(body.mode),clean(body.confirmation),clean(body.expectedSheetId))});}
+      catch(error:unknown){if(error instanceof SheetSetupError)return fail(error.message,error.status);return fail("Operasi routing belum terkonfirmasi. Jangan ulangi sebelum memeriksa status.",503);}
     }
 
     if (action === "verify_company_sheet_setup") {

@@ -664,7 +664,7 @@ export async function GET(request: NextRequest) {
         loadParticipantControlMap(supabase, participantIds),
         loadCanonicalNutritionHistories({ supabase, participants }),
         fetchWellnessGoogleSheetRows({
-          logType: "workout",
+          participantIds, logType: "workout",
           limit: 10000,
         }).catch((error: any) => ({
           ok: false,

@@ -49,7 +49,7 @@ export class SheetSetupError extends Error {
 }
 
 const b64url = (data: string | Buffer) => Buffer.from(data).toString("base64url");
-async function accessToken(config: ReturnType<typeof sheetSetupConfig>) {
+export async function accessToken(config: ReturnType<typeof sheetSetupConfig>) {
   const now = Math.floor(Date.now() / 1000);
   const assertionBody = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." + b64url(JSON.stringify({
     iss: config.accountEmail, scope: SHEET_SCOPE + " " + DRIVE_METADATA_SCOPE,
@@ -67,7 +67,7 @@ async function accessToken(config: ReturnType<typeof sheetSetupConfig>) {
   if (!response.ok || typeof json.access_token !== "string") throw new SheetSetupError("Autentikasi Google service account gagal. Periksa key dan status Google Cloud.",503);
   return json.access_token as string;
 }
-async function googleGet(url: string, token: string) {
+export async function googleGet(url: string, token: string) {
   const response=await fetch(url,{method:"GET",headers:{Authorization:"Bearer "+token},redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});
   const json=await response.json().catch(()=>({}));
   if (!response.ok) {

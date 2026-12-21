@@ -1,3 +1,6 @@
+import {getSupabaseAdmin} from "@/lib/server/supabaseAdmin";
+import {canManageWellness} from "@/lib/wellness/auth";
+import {getAllowedWellnessParticipants,ensureParticipantAccess} from "@/app/api/wellness/_utils";
 import { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
@@ -21,7 +24,7 @@ function safeFileName(name: string) {
 
 export async function POST(req: NextRequest) {
   const user = getSessionUser(req);
-  if (!user) return fail("Unauthorized", 401);
+  if (!user || !canManageWellness(user)) return fail("Unauthorized", 401);
 
   const webhookUrl = cleanText(process.env.WELLNESS_GOOGLE_DRIVE_UPLOAD_WEBHOOK_URL || process.env.WELLNESS_GOOGLE_SHEET_WEBHOOK_URL);
   if (!webhookUrl) {
@@ -57,6 +60,10 @@ export async function POST(req: NextRequest) {
   const evidenceCategory = cleanText(formData.get("evidence_category"));
 
   try {
+    const supabase=getSupabaseAdmin();
+    const members=await getAllowedWellnessParticipants(supabase,user);
+    const member=ensureParticipantAccess(user,Number(participantId),members);
+    if(!member||Number(member.wellness_company_id)!==2)return fail("Routing bukti untuk perusahaan ini belum aktif.",409);
     const response = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

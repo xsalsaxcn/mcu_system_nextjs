@@ -125,7 +125,11 @@ export default function GeminiFoodPhoto({photo,setPhoto,onApply,onInvalidate,onR
    const form=new FormData();form.append("photo",converted,"food.jpg");form.append("consent","food_only_v1");
    const r=await fetch(endpoint,{method:"POST",body:form,signal:c.signal,credentials:"same-origin"});const j=await r.json();
    if(!mounted.current||c.signal.aborted||id!==sequence.current)return;
-   if(!r.ok||!j.ok)throw Error(j.message||"Analisis belum tersedia.");
+   if(!r.ok||!j.ok){
+    const retry=j.retry_at?new Date(j.retry_at):null;
+    const when=retry&&!Number.isNaN(retry.getTime())?" Coba lagi setelah "+retry.toLocaleString("id-ID",{timeZone:"Asia/Jakarta"})+" WIB.":"";
+    throw Error((j.message||"Analisis belum tersedia.")+when);
+   }
    setRows(j.items);setReceipt(j.receipt);setSaveAllowed(j.save_allowed===true);setMessage("Periksa perkiraan makanan dan porsi. Ubah jika tidak sesuai.");
   }catch(e:any){if(mounted.current&&!c.signal.aborted&&id===sequence.current)setMessage(e?.message||"Analisis gagal. Gunakan input manual.");}
   finally{if(mounted.current&&id===sequence.current)setBusy(false);}
@@ -168,6 +172,7 @@ export default function GeminiFoodPhoto({photo,setPhoto,onApply,onInvalidate,onR
   {preview?<img src={preview} alt="Foto makanan yang dipilih" className="max-h-52 max-w-full rounded-xl object-contain"/>:null}
   {status?.enabled && photo && !rows.length?<button type="button" disabled={!consent||busy||disabled} className={button} onClick={()=>void analyze(photo)}>{busy?"Menganalisis...":"Analisis Foto (gratis)"}</button>:null}
   {message?<p role="status" className="rounded-lg bg-white p-2 text-xs text-slate-700">{message}</p>:null}
+  {photo&&!receipt?<button type="button" disabled={disabled} className="w-full rounded-xl border border-teal-300 bg-white px-3 py-3 text-sm font-bold text-teal-800" onClick={()=>{invalidate();setConsent(false);setMessage("Input manual aktif. Isi nama makanan dari Master KaloriData; foto tetap terpilih.");}}>Gunakan input manual (tanpa AI)</button>:null}
   {rows.length>0?<div className="space-y-3">
    <div className="flex items-center justify-between"><h4 className="text-sm font-black">Hasil estimasi Gemini{rows.some(row=>row.master)?" + koreksi Master KaloriData":""}</h4><span className="font-black text-teal-900">{Math.round(total).toLocaleString("id-ID")} kkal</span></div>
    {rows.map((r,i)=><div key={i} className="space-y-2 rounded-xl border bg-white p-3">
