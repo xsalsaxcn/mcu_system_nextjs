@@ -126,6 +126,29 @@ const bottomItems: PortalTab[] = [
   "devices",
 ];
 
+// HARMONIA_PARTICIPANT_PRO_UI_V2: lightweight decorative interface icons.
+function HarmoniaIcon({ name }: { name: PortalTab | "bell" | "menu" | "plus" | "close" | "sync" }) {
+  const paths: Record<typeof name, string> = {
+    home: "M3 11 12 3l9 8v9H15v-6H9v6H3Z",
+    "setup-target": "M12 2a10 10 0 1 0 10 10 10 10 0 0 0-10-10Zm0 5a5 5 0 1 0 5 5 5 5 0 0 0-5-5Zm0 5h.01",
+    nutrition: "M4 3v6a3 3 0 0 0 6 0V3M7 3v18M20 3c-4 3-5 7-5 11h5M20 3v18",
+    workout: "M3 12h18M6 8v8M3 9v6M18 8v8M21 9v6",
+    healthtalk: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v3M8 21h8",
+    charts: "M3 3v18h18M6 15l5-5 4 3 5-7",
+    history: "M4 7a9 9 0 1 1-1 9M4 3v5h5M12 7v5l4 2",
+    devices: "M9 3h6l1 4H8l1-4ZM9 21h6l1-4H8l1 4ZM8 7h8a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3ZM12 9v3h3",
+    chat: "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4V4ZM8 9h8M8 13h5",
+    support: "M4 12a8 8 0 0 1 16 0M4 12H3v5h4v-5H4Zm16 0h1v5h-4v-5h3ZM20 17v1a3 3 0 0 1-3 3h-4",
+    profile: "M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2",
+    bell: "M5 16h14l-2-4V8a5 5 0 0 0-10 0v4l-2 4Zm5 4a2 2 0 0 0 4 0",
+    menu: "M4 6h16M4 12h16M4 18h16",
+    plus: "M12 5v14M5 12h14",
+    close: "M6 6l12 12M6 18 18 6",
+    sync: "M4 11a8 8 0 0 1 13-6l3 3M20 3v5h-5M20 13a8 8 0 0 1-13 6l-3-3M4 21v-5h5",
+  };
+  return <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
+}
+
 function clean(value: any) {
   return String(value ?? "").trim();
 }
@@ -309,7 +332,7 @@ export default function ParticipantPortalMenu({
         <button
           type="button"
           onClick={() => setNotificationOpen((previous) => !previous)}
-          className={`relative flex h-12 w-12 items-center justify-center rounded-2xl border bg-white text-xl shadow-lg shadow-slate-200 ${
+          className={`relative flex h-11 w-11 items-center justify-center rounded-xl border bg-white shadow-sm ${
             totalUnread > 0
               ? "border-amber-200 text-amber-600"
               : "border-slate-100 text-slate-500"
@@ -326,7 +349,7 @@ export default function ParticipantPortalMenu({
               totalUnread > 0 ? "animate-[pulse_1.8s_ease-in-out_infinite]" : ""
             }
           >
-            🔔
+            <HarmoniaIcon name="bell" />
           </span>
           {totalUnread > 0 ? (
             <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white ring-2 ring-white">
@@ -425,54 +448,42 @@ export default function ParticipantPortalMenu({
 
   return (
     <>
-      <div className="fixed left-0 right-0 top-0 z-[9996] border-b border-orange-100 bg-[#fff8ef]/95 px-4 pb-3 pt-3 shadow-sm backdrop-blur md:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[11px] font-black uppercase tracking-[0.18em] text-orange-500">
-              <img src="/wellness-pwa/harmonia-participant.png" alt="" aria-hidden="true" className="mr-2 inline-block h-6 w-6 rounded-lg bg-white object-contain align-middle" />HARMONIA
-            </div>
-            <div className="truncate text-base font-black text-slate-950">
-              {activeItem.emoji}{" "}
-              {activeItem.key === "chat" && assignedCoachName
-                ? `Chat With Coach ${assignedCoachName}`
-                : activeItem.label}
+      {/* HARMONIA_PARTICIPANT_PRO_UI_V2: shared participant header for every tab */}
+      <header className="fixed inset-x-0 top-0 z-[9996] border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+        <div className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between gap-3 px-4 md:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <img src="/wellness-pwa/harmonia-participant.png" alt="HARMONIA" width={48} height={48} className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain" />
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#075987]">HARMONIA</div>
+              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm font-bold text-slate-900 md:text-base">
+                <span className="shrink-0 text-teal-700"><HarmoniaIcon name={activeItem.key} /></span>
+                <span className="truncate">
+                  {activeItem.key === "chat" && assignedCoachName
+                    ? `Chat With Coach ${assignedCoachName}`
+                    : activeItem.label}
+                </span>
+              </div>
             </div>
           </div>
-
           <div className="flex shrink-0 items-center gap-2">
             <NotificationBell />
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-2xl font-black text-white shadow-lg shadow-slate-200"
-              aria-label="Buka menu peserta"
-            >
-              ☰
+            <button type="button" onClick={() => setOpen(true)}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#073B66] text-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600"
+              aria-label="Buka menu peserta" aria-expanded={open}>
+              <HarmoniaIcon name="menu" />
             </button>
           </div>
         </div>
-      </div>
-
-      <div className="fixed right-4 top-4 z-[9998] hidden items-center gap-2 md:flex">
-        <NotificationBell />
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="flex h-14 w-14 items-center justify-center rounded-full border border-slate-100 bg-white text-2xl font-black text-slate-900 shadow-2xl shadow-slate-300/60"
-          aria-label="Buka menu peserta"
-        >
-          ☰
-        </button>
-      </div>
+      </header>
 
       {quickOpen && !["chat", "support", "profile"].includes(activeTab) ? (
-        <div className="fixed bottom-24 right-5 z-[9997] grid gap-3 md:hidden">
+        <div className="fixed bottom-[calc(10rem+env(safe-area-inset-bottom,0px))] right-5 z-[9997] grid gap-3 md:hidden">
           <button
             type="button"
             onClick={() => chooseTab("nutrition")}
-            className="rounded-3xl bg-orange-500 px-5 py-4 text-sm font-black text-white shadow-xl shadow-orange-200"
+            className="rounded-3xl bg-teal-600 px-5 py-4 text-sm font-black text-white shadow-xl shadow-teal-200"
           >
-            🥗 Input Nutrisi
+            <span className="flex items-center gap-2"><HarmoniaIcon name="nutrition" />Input Nutrisi</span>
           </button>
 
           <button
@@ -480,7 +491,7 @@ export default function ParticipantPortalMenu({
             onClick={() => chooseTab("workout")}
             className="rounded-3xl bg-slate-950 px-5 py-4 text-sm font-black text-white shadow-xl shadow-slate-300"
           >
-            🏃 Input Workout
+            <span className="flex items-center gap-2"><HarmoniaIcon name="workout" />Input Workout</span>
           </button>
 
           <button
@@ -488,7 +499,7 @@ export default function ParticipantPortalMenu({
             onClick={() => chooseTab("healthtalk")}
             className="rounded-3xl bg-emerald-600 px-5 py-4 text-sm font-black text-white shadow-xl shadow-emerald-200"
           >
-            🎤 Health Talk
+            <span className="flex items-center gap-2"><HarmoniaIcon name="healthtalk" />Health Talk</span>
           </button>
         </div>
       ) : null}
@@ -497,14 +508,14 @@ export default function ParticipantPortalMenu({
         <button
           type="button"
           onClick={() => setQuickOpen((previous) => !previous)}
-          className="fixed bottom-[5.2rem] right-5 z-[9997] flex h-16 w-16 items-center justify-center rounded-full bg-orange-500 text-4xl font-black text-white shadow-2xl shadow-orange-300 md:hidden"
+          className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom,0px))] right-5 z-[9997] flex h-16 w-16 items-center justify-center rounded-full bg-teal-600 text-4xl font-black text-white shadow-2xl shadow-teal-200 md:hidden"
           aria-label="Quick input"
         >
-          +
+          <HarmoniaIcon name="plus" />
         </button>
       ) : null}
 
-      <nav className="fixed bottom-0 left-0 right-0 z-[9996] border-t border-orange-100 bg-white/95 px-2 pb-3 pt-2 shadow-2xl shadow-slate-300 backdrop-blur md:hidden">
+      <nav className="fixed bottom-0 left-0 right-0 z-[9996] border-t border-slate-200 bg-white/95 px-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-2 shadow-2xl shadow-slate-300 backdrop-blur md:hidden">
         <div className="grid grid-cols-5 gap-1">
           {bottomItems.map((key) => {
             const item = menuItems.find((menu) => menu.key === key)!;
@@ -517,11 +528,11 @@ export default function ParticipantPortalMenu({
                 onClick={() => chooseTab(key)}
                 className={`rounded-2xl px-2 py-2 text-center transition ${
                   active
-                    ? "bg-orange-50 text-orange-600"
+                    ? "bg-teal-50 text-teal-700"
                     : "bg-white text-slate-400"
                 }`}
               >
-                <div className="text-lg">{item.emoji}</div>
+                <div className="flex justify-center"><HarmoniaIcon name={item.key} /></div>
                 <div className="mt-0.5 text-[10px] font-black leading-4">
                   {item.shortLabel}
                 </div>
@@ -532,7 +543,7 @@ export default function ParticipantPortalMenu({
       </nav>
 
       {open ? (
-        <div className="fixed inset-x-0 bottom-0 top-[4.75rem] z-[9999] bg-slate-950/50 backdrop-blur-sm md:inset-0">
+        <div className="fixed inset-x-0 bottom-0 top-[calc(4.5rem+env(safe-area-inset-top,0px))] z-[9999] bg-slate-950/50 backdrop-blur-sm md:inset-0">
           <button
             type="button"
             className="absolute inset-0 cursor-default"
@@ -541,11 +552,11 @@ export default function ParticipantPortalMenu({
           />
 
           <aside className="absolute bottom-4 right-4 top-0 flex w-[calc(100vw-2rem)] max-w-[430px] flex-col overflow-hidden rounded-[2rem] border border-white/60 bg-white shadow-2xl shadow-slate-950/30 md:top-4">
-            <div className="bg-gradient-to-br from-orange-400 via-orange-500 to-amber-500 p-5 text-white">
+            <div className="bg-gradient-to-br from-[#063A6B] via-[#075987] to-[#0F8B83] p-5 text-white">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="text-xs font-black uppercase tracking-[0.2em] text-white/75">
-                    Menu Peserta
+                    <span className="flex items-center gap-2"><img src="/wellness-pwa/harmonia-participant.png" width={32} height={32} alt="" className="h-8 w-8 rounded-lg bg-white object-contain" />HARMONIA</span>
                   </div>
 
                   <div className="mt-2 truncate text-xl font-black">
@@ -563,12 +574,12 @@ export default function ParticipantPortalMenu({
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/95 text-xl font-black text-slate-900 shadow-lg"
                   aria-label="Tutup menu"
                 >
-                  ×
+                  <HarmoniaIcon name="close" />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto bg-[#fff8ef] p-4">
+            <div className="flex-1 overflow-y-auto bg-slate-50 p-4">
               <div className="grid gap-3">
                 {menuItems.map((item) => {
                   if (item.key === "support" || (item.key === "setup-target" && !selfTargetEnabled)) return null;
@@ -581,7 +592,7 @@ export default function ParticipantPortalMenu({
                         key="chat-group"
                         className={`overflow-hidden rounded-3xl border transition ${
                           chatActive
-                            ? "border-orange-200 bg-white shadow-lg shadow-orange-100"
+                            ? "border-teal-200 bg-white shadow-lg shadow-teal-100"
                             : "border-white bg-white/80"
                         }`}
                       >
@@ -597,17 +608,17 @@ export default function ParticipantPortalMenu({
                             <div
                               className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl ${
                                 chatActive
-                                  ? "bg-orange-500 text-white"
-                                  : "bg-orange-50 text-orange-600"
+                                  ? "bg-teal-600 text-white"
+                                  : "bg-teal-50 text-teal-700"
                               }`}
                             >
-                              💬
+                              <HarmoniaIcon name="chat" />
                             </div>
                             <div className="min-w-0">
                               <div
                                 className={`text-sm font-black ${
                                   chatActive
-                                    ? "text-orange-700"
+                                    ? "text-teal-800"
                                     : "text-slate-950"
                                 }`}
                               >
@@ -624,13 +635,13 @@ export default function ParticipantPortalMenu({
                         </button>
 
                         {chatGroupOpen ? (
-                          <div className="grid gap-2 border-t border-orange-100 bg-orange-50/45 p-3">
+                          <div className="grid gap-2 border-t border-slate-200 bg-teal-50/45 p-3">
                             <button
                               type="button"
                               onClick={() => chooseTab("chat")}
                               className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left ${
                                 activeTab === "chat"
-                                  ? "bg-white text-orange-700 shadow-sm"
+                                  ? "bg-white text-teal-800 shadow-sm"
                                   : "bg-white/70 text-slate-900"
                               }`}
                             >
@@ -688,7 +699,7 @@ export default function ParticipantPortalMenu({
                       onClick={() => chooseTab(item.key)}
                       className={`w-full rounded-3xl border p-4 text-left transition ${
                         active
-                          ? "border-orange-200 bg-white shadow-lg shadow-orange-100"
+                          ? "border-teal-200 bg-white shadow-lg shadow-teal-100"
                           : "border-white bg-white/80 hover:bg-white"
                       }`}
                     >
@@ -696,16 +707,16 @@ export default function ParticipantPortalMenu({
                         <div
                           className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl ${
                             active
-                              ? "bg-orange-500 text-white"
-                              : "bg-orange-50 text-orange-600"
+                              ? "bg-teal-600 text-white"
+                              : "bg-teal-50 text-teal-700"
                           }`}
                         >
-                          {item.emoji}
+                          <HarmoniaIcon name={item.key} />
                         </div>
                         <div className="min-w-0">
                           <div
                             className={`text-sm font-black ${
-                              active ? "text-orange-700" : "text-slate-950"
+                              active ? "text-teal-800" : "text-slate-950"
                             }`}
                           >
                             {item.label}
@@ -727,7 +738,7 @@ export default function ParticipantPortalMenu({
                   >
                     <div className="flex items-start gap-3">
                       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-600 text-xl text-white">
-                        🔄
+                        <HarmoniaIcon name="sync" />
                       </div>
 
                       <div className="min-w-0">
@@ -747,7 +758,7 @@ export default function ParticipantPortalMenu({
               </div>
             </div>
 
-            <div className="border-t border-orange-100 bg-white p-4">
+            <div className="border-t border-slate-200 bg-white p-4">
               <button
                 type="button"
                 onClick={() => {

@@ -2708,7 +2708,8 @@ export default function WellnessParticipantPortalPage() {
     message.toLowerCase().includes("wajib");
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-[#f4fbfa] pb-28 pt-16 text-slate-900 md:bg-[#f6fbff] md:pb-0 md:pt-0">
+    <main className={`min-h-screen overflow-x-hidden bg-[#f4fbfa] text-slate-900 md:bg-[#f6fbff] md:pb-0 ${step === "portal" ? "pt-[calc(4.5rem+env(safe-area-inset-top,0px))] pb-[calc(7rem+env(safe-area-inset-bottom,0px))]" : "pt-16 pb-28 md:pt-0"}`}>
+      {/* HARMONIA_PARTICIPANT_PRO_UI_V2: reserve space for shared header and mobile safe area. */}
       <WellnessSavingOverlayV126M46
         state={savingOverlayV126M46}
         onClose={closeSavingOverlayV126M46}
@@ -2983,7 +2984,7 @@ export default function WellnessParticipantPortalPage() {
             </section>
           )
         ) : (
-          <div className="mt-6 space-y-6">
+          <div className="space-y-6">
             {activeTab === "home" ? (
               <HomeTab
                 participant={participant}
