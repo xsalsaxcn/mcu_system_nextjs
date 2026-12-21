@@ -4,6 +4,7 @@
 
 import { NextRequest } from "next/server";
 import nodemailer from "nodemailer";
+import { emailLoginContext, requestEmailLogin } from "@/lib/wellness/emailOnlyLogin";
 import { issueDomainOtp } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
@@ -185,7 +186,6 @@ export async function POST(req: NextRequest) {
   const email = clean(body.email).toLowerCase();
   const phone = normalizePhone(body.phone || body.no_hp);
 
-  if (!code) return fail("No Karyawan/KODE wajib diisi.", 400);
 
   try {
     const supabase = getSupabaseAdmin();
@@ -193,6 +193,16 @@ export async function POST(req: NextRequest) {
     const { data: loginCompany, error: loginCompanyError } = await readCompanyForPortalLogin(supabase, companyId);
     if (loginCompanyError) return fail("Status perusahaan gagal diperiksa. Coba lagi.", 503);
     if (!loginCompany || !isWellnessCompanyActive(loginCompany.is_active)) return fail("Perusahaan belum aktif atau tidak ditemukan.", 403);
+
+    try {
+      const ctx = await emailLoginContext(supabase, companyId, email);
+      if (ctx.mode === "open_domain") return await requestEmailLogin(supabase, companyId, email, ctx);
+      if (ctx.mode !== "import_only") return fail("Metode login belum tersedia.", 503);
+    } catch (error: any) {
+      console.error("WELLNESS_EMAIL_ONLY_LOGIN_ISSUE_V1", error?.code || "OTP_UNAVAILABLE");
+      return fail("OTP belum dapat dikirim. Coba lagi atau hubungi admin.", 503);
+    }
+    if (!code) return fail("No Karyawan/KODE wajib diisi.", 400);
 
     const { data: participant, error } = await supabase
       .from("wellness_participants")

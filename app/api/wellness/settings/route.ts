@@ -189,7 +189,7 @@ export async function GET(req: NextRequest) {
         .order("sort_order", { ascending: true }),
 
       supabase.rpc("wellness_company_coach_scope_v1"),
-      supabase.from("wellness_company_registration_policies").select("company_id,mode,domains,kelompok_id,group_unit_id"),
+      supabase.rpc("wellness_read_registration_policies_v2", { p_company: null }),
       setupAdmin ? supabase.from("wellness_company_sheet_connections").select("company_id,spreadsheet_id,spreadsheet_title,tab_name,tab_exists,connection_state,verified_at") : Promise.resolve({data:[],error:null}),
       setupAdmin ? supabase.from("wellness_company_sheet_drafts").select("company_id,spreadsheet_id,updated_at") : Promise.resolve({data:[],error:null}),
     ]);
@@ -211,8 +211,8 @@ export async function GET(req: NextRequest) {
       miniMcuParameters: miniMcuRes.data || [],
       coaches: activeCoaches,
       coachScopeReady,
-      registrationPolicies: registrationRes.error ? [] : registrationRes.data || [],
-      registrationReady: !registrationRes.error,
+      registrationPolicies: !registrationRes.error && Array.isArray(registrationRes.data) ? registrationRes.data : [],
+      registrationReady: !registrationRes.error && Array.isArray(registrationRes.data),
       sheetSetupReady: setupAdmin && !sheetConnectionsRes.error,
       sheetSetupConfig: setupAdmin ? publicSheetSetupConfig() : null,
       sheetDraftReady: setupAdmin && !sheetDraftsRes.error,
@@ -371,7 +371,17 @@ export async function POST(req: NextRequest) {
         console.error("WELLNESS_REGISTRATION_POLICY_V1", error.code);
         return fail("Setting pendaftaran belum dapat disimpan. Periksa SQL dan akses database.", 503);
       }
-      return ok({ policy: data });
+      // Confirm the committed policy through the same fresh RPC used by the settings reader.
+      const fresh = await supabase.rpc("wellness_read_registration_policies_v2", {p_company:companyId});
+      const saved = Array.isArray(fresh.data) && fresh.data.length === 1 ? fresh.data[0] : null;
+      if (fresh.error || !saved || String(saved.company_id)!==String(companyId) || saved.mode!==mode ||
+          String(saved.revision)!==String(data?.revision) ||
+          JSON.stringify(saved.domains)!==JSON.stringify(mode==="open_domain" ? domains : []) ||
+          String(saved.kelompok_id ?? "")!==String(kelompok ?? "") ||
+          String(saved.group_unit_id ?? "")!==String(group ?? "")) {
+        return fail("Perubahan belum terkonfirmasi. Muat ulang setting sebelum mencoba lagi.",502);
+      }
+      return ok({ policy: saved });
     }
 
     if (action === "save_company") {

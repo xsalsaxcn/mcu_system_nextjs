@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
       if (!result?.ok) return fail(result?.message || "OTP tidak valid.", 400);
       // No participant can be created until the SQL transaction verifies OTP and rechecks the company policy.
       if (!result.participant_id || !result.code) return fail("Status aktivasi belum terkonfirmasi. Hubungi admin.", 502);
-      return ok({ code: result.code, message: "Pendaftaran berhasil. Simpan kode peserta untuk login." });
+      return ok({ code: result.code, message: "Pendaftaran berhasil. Login dengan email perusahaan dan OTP." });
     }
     return fail("Aksi tidak valid.", 400);
   } catch (error: any) {

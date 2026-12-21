@@ -3,6 +3,7 @@
 // WELLNESS_PARTICIPANT_VERIFY_SESSION_GUARD_V79F
 
 import { NextRequest, NextResponse } from "next/server";
+import { emailLoginContext, verifyEmailLogin } from "@/lib/wellness/emailOnlyLogin";
 import { verifyDomainOtp } from "@/lib/wellness/domainRegistration";
 import { fail } from "@/lib/server/response";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
@@ -12,6 +13,22 @@ import { clean, hashOtp, hashSecret, makePortalToken, normalizePhone, setPortalC
 import { loadParticipantControl } from "@/lib/wellness/participantControls";
 
 export const runtime = "nodejs";
+
+async function createParticipantSession(supabase: any, participant: any) {
+    const token = makePortalToken();
+    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString();
+    const { error: sessionError } = await supabase.from("wellness_participant_sessions").insert({
+      participant_id: participant.id,
+      session_token_hash: hashSecret(`portal:${token}`),
+      expires_at: expiresAt,
+      created_at: new Date().toISOString(),
+    });
+    if (sessionError) throw sessionError;
+
+    const res = NextResponse.json({ ok: true, participant, redirect: "/wellness/portal" });
+    setPortalCookie(res, token);
+    return res;
+}
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
@@ -34,7 +51,7 @@ export async function POST(req: NextRequest) {
   const phone = normalizePhone(body.phone || body.no_hp);
   const otp = clean(body.otp);
 
-  if (!code || !otp) return fail("KODE dan OTP wajib diisi.", 400);
+  if (!otp) return fail("OTP wajib diisi.", 400);
 
   try {
     const supabase = getSupabaseAdmin();
@@ -42,6 +59,19 @@ export async function POST(req: NextRequest) {
     const { data: loginCompany, error: loginCompanyError } = await readCompanyForPortalLogin(supabase, companyId);
     if (loginCompanyError) return fail("Status perusahaan gagal diperiksa. Coba lagi.", 503);
     if (!loginCompany || !isWellnessCompanyActive(loginCompany.is_active)) return fail("Perusahaan belum aktif atau tidak ditemukan.", 403);
+    try {
+      const ctx = await emailLoginContext(supabase, companyId, email);
+      if (ctx.mode === "open_domain") {
+        const participant = await verifyEmailLogin(supabase, companyId, email, otp, ctx);
+        if (!participant) return fail("OTP tidak valid, kedaluwarsa, atau akses tidak tersedia. Minta OTP baru.", 400);
+        return await createParticipantSession(supabase, participant);
+      }
+      if (ctx.mode !== "import_only") return fail("Metode login belum tersedia.", 503);
+    } catch (error: any) {
+      console.error("WELLNESS_EMAIL_ONLY_LOGIN_VERIFY_V1", error?.code || "OTP_UNAVAILABLE");
+      return fail("Verifikasi belum dapat diproses. Coba lagi atau hubungi admin.", 503);
+    }
+    if (!code) return fail("KODE wajib diisi.", 400);
     const { data: participant, error: participantError } = await supabase
       .from("wellness_participants")
       .select("id,code,name,email,phone,is_active,wellness_self_registered")
@@ -92,19 +122,7 @@ export async function POST(req: NextRequest) {
 
     }
 
-    const token = makePortalToken();
-    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString();
-    const { error: sessionError } = await supabase.from("wellness_participant_sessions").insert({
-      participant_id: participant.id,
-      session_token_hash: hashSecret(`portal:${token}`),
-      expires_at: expiresAt,
-      created_at: new Date().toISOString(),
-    });
-    if (sessionError) throw sessionError;
-
-    const res = NextResponse.json({ ok: true, participant, redirect: "/wellness/portal" });
-    setPortalCookie(res, token);
-    return res;
+    return await createParticipantSession(supabase, participant);
   } catch (error: any) {
     return fail(error?.message || "Gagal verifikasi OTP Wellness.", 500);
   }

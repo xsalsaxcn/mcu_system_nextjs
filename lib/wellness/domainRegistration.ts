@@ -26,10 +26,9 @@ export function registrationDomains(value: unknown): string[] {
   return [...new Set(value.map((item: string) => item.trim().toLowerCase().replace(/^@/, "")).filter(Boolean))];
 }
 export async function getRegistrationPolicy(supabase: any, companyId: number) {
-  const { data, error } = await supabase.from("wellness_company_registration_policies")
-    .select("company_id,mode,domains,kelompok_id,group_unit_id").eq("company_id", companyId).maybeSingle();
-  if (error) throw error;
-  return data || { company_id: companyId, mode: "import_only", domains: [] };
+  const { data, error } = await supabase.rpc("wellness_read_registration_policies_v2", { p_company: companyId });
+  if (error || !Array.isArray(data) || data.length > 1) throw new Error("Metode pendaftaran belum tersedia.");
+  return data[0] || { company_id: companyId, mode: "import_only", domains: [] };
 }
 type Purpose = "register" | "login";
 function otpHash(companyId: number, purpose: Purpose, email: string, otp: string) {
@@ -60,7 +59,7 @@ export async function issueDomainOtp(supabase: any, input: {
   if (error) throw error;
   if (!data?.ok) return fail(data?.message || "Permintaan OTP ditolak.", data?.rate_limited ? 429 : 400);
   const message = purpose === "register"
-    ? "Jika email memenuhi syarat dan belum terdaftar, OTP dikirim. Jika sudah memiliki kode peserta, gunakan Login."
+    ? "Jika email memenuhi syarat dan belum terdaftar, OTP dikirim. Jika sudah terdaftar, gunakan Login dengan email perusahaan."
     : "OTP sudah dikirim ke email perusahaan Anda. Cek inbox atau folder spam.";
   if (data.skip_email === true) return ok({ message });
   const transporter = nodemailer.createTransport({ host, port, secure, requireTLS: !secure, auth: { user, pass } });
@@ -71,7 +70,7 @@ export async function issueDomainOtp(supabase: any, input: {
     subject: purpose === "register" ? "Aktivasi Peserta Wellness" : "Kode OTP Portal Peserta Wellness",
     text: [
       "inHARMONY Wellness",
-      purpose === "register" ? `Kode peserta setelah aktivasi: ${code} (simpan untuk login)` : "",
+      purpose === "register" ? "Setelah aktivasi, login menggunakan email perusahaan dan OTP." : "",
       `Kode OTP: ${otp}`,
       "Berlaku 10 menit. Jangan bagikan kode OTP kepada siapa pun.",
       "Jika tidak meminta kode ini, abaikan email.",

@@ -1263,6 +1263,12 @@ export default function WellnessParticipantPortalPage() {
     otp: "",
   });
 
+  const loginCompanyV1 = participantCompaniesV126C.find(c => String(c.id) === form.company_id);
+  const openEmailLoginV1 = loginCompanyV1?.registration_mode === "open_domain";
+  const codeLoginV1 = loginCompanyV1?.registration_mode === "import_only";
+  const loginDomainsV1: string[] = Array.isArray(loginCompanyV1?.registration_domains) ? loginCompanyV1.registration_domains : [];
+  const loginReadyV1 = codeLoginV1 || (openEmailLoginV1 && loginDomainsV1.length > 0);
+  const [loginBusyV1, setLoginBusyV1] = useState(false);
   const [companyListErrorV3, setCompanyListErrorV3] = useState("");
   const [companyListRetryV3, setCompanyListRetryV3] = useState(0);
   useEffect(() => {
@@ -1795,7 +1801,8 @@ export default function WellnessParticipantPortalPage() {
       return;
     }
 
-    if (!clean(form.code)) {
+    if (!loginReadyV1) { setMessage("Metode login belum tersedia. Muat ulang halaman."); return; }
+    if (codeLoginV1 && !clean(form.code)) {
       setMessage("Kode Karyawan wajib diisi.");
       return;
     }
@@ -1805,10 +1812,16 @@ export default function WellnessParticipantPortalPage() {
       return;
     }
 
+    if (openEmailLoginV1 && (!/^[^@\s]+@[^@\s]+$/.test(clean(form.email)) || !loginDomainsV1.includes(clean(form.email).toLowerCase().split("@")[1]))) {
+      setMessage("Gunakan email domain perusahaan yang diizinkan."); return;
+    }
+    if (loginBusyV1) return;
+    setLoginBusyV1(true);
     setMessage("Mengirim OTP peserta...");
 
     const payload = {
       ...form,
+      ...(openEmailLoginV1 ? {code:"",username:"",phone:""} : {}),
       portal_email: form.email,
     };
 
@@ -1823,6 +1836,7 @@ export default function WellnessParticipantPortalPage() {
         message: error?.message || "Network error",
       }));
 
+    setLoginBusyV1(false);
     if (result.ok) {
       setStep("verify");
       setMessage(
@@ -1840,12 +1854,14 @@ export default function WellnessParticipantPortalPage() {
       return;
     }
 
+    if (loginBusyV1 || !loginReadyV1) return;
+    setLoginBusyV1(true);
     setMessage("Verifikasi OTP...");
 
     const result = await fetch("/api/wellness/participant/verify-otp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify(openEmailLoginV1 ? {...form,code:"",username:"",phone:""} : form),
     })
       .then((response) => response.json())
       .catch((error) => ({
@@ -1853,6 +1869,7 @@ export default function WellnessParticipantPortalPage() {
         message: error?.message || "Network error",
       }));
 
+    setLoginBusyV1(false);
     if (result.ok) {
       setMessage("OTP berhasil. Memuat portal peserta...");
       await loadMe({ fastBootstrap: true });
@@ -2766,7 +2783,7 @@ export default function WellnessParticipantPortalPage() {
                         Login Peserta
                       </h1>
                       <p className="mt-1 text-sm font-semibold leading-6 text-slate-500">
-                        Masuk menggunakan Kode Karyawan dan email terdaftar.
+                        {openEmailLoginV1 ? "Masuk dengan email perusahaan dan OTP." : codeLoginV1 ? "Masuk menggunakan Kode Karyawan dan email terdaftar." : "Pilih perusahaan untuk melihat metode login."}
                       </p>
                     </div>
                   </div>
@@ -2783,14 +2800,9 @@ export default function WellnessParticipantPortalPage() {
                       <select
                         className={fieldClass}
                         value={form.company_id}
-                        onChange={(event) =>
-                          setValue(
-                            "company_id",
-                            event.target.value,
-                          )
-                        }
+                        onChange={(event) => {setForm(prev => ({...prev,company_id:event.target.value,code:"",username:"",email:"",phone:"",otp:""})); setMessage("");}}
                         disabled={
-                          companiesLoadingV126C ||
+                          companiesLoadingV126C || loginBusyV1 ||
                           step === "verify"
                         }
                       >
@@ -2819,7 +2831,9 @@ export default function WellnessParticipantPortalPage() {
                       {companyListErrorV3 && step !== "verify" ? <button type="button" disabled={companiesLoadingV126C} onClick={() => setCompanyListRetryV3(v => v + 1)} className="w-fit rounded-lg border border-teal-200 px-3 py-2 text-xs font-bold text-teal-800 disabled:opacity-50">Muat ulang daftar perusahaan</button> : null}
                     </label>
 
-                    <label className="grid gap-2 text-sm font-black text-slate-700">
+                    {loginCompanyV1 && !loginReadyV1 ? <p role="alert" className="text-sm text-amber-800">Metode login belum tersedia. Muat ulang halaman atau hubungi admin.</p> : null}
+                    {openEmailLoginV1 ? <p className="text-xs font-bold text-teal-800">Email yang diizinkan: {loginDomainsV1.map(d => "@"+d).join(", ")}</p> : null}
+                    {codeLoginV1 ? <label className="grid gap-2 text-sm font-black text-slate-700">
                       Kode Karyawan
                       <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 shadow-sm transition focus-within:border-teal-400 focus-within:ring-4 focus-within:ring-teal-100">
                         <span className="mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-600">
@@ -2831,11 +2845,12 @@ export default function WellnessParticipantPortalPage() {
                         <input
                           className="min-w-0 flex-1 bg-transparent py-4 text-sm font-bold text-slate-900 outline-none placeholder:text-slate-400"
                           value={form.code}
+                          disabled={loginBusyV1 || step === "verify"}
                           onChange={(e) => setValue("code", e.target.value)}
                           placeholder="Contoh: 278"
                         />
                       </div>
-                    </label>
+                    </label> : null}
 
                     <label className="grid gap-2 text-sm font-black text-slate-700">
                       Email
@@ -2851,7 +2866,8 @@ export default function WellnessParticipantPortalPage() {
                           className="min-w-0 flex-1 bg-transparent py-4 text-sm font-bold text-slate-900 outline-none placeholder:text-slate-400"
                           value={form.email}
                           onChange={(e) => setValue("email", e.target.value)}
-                          placeholder="nama@email.com"
+                          disabled={loginBusyV1 || step === "verify"}
+                          placeholder={openEmailLoginV1 && loginDomainsV1.length ? "nama@"+loginDomainsV1[0] : "nama@email.com"}
                         />
                       </div>
                     </label>
@@ -2881,6 +2897,7 @@ export default function WellnessParticipantPortalPage() {
                       <button
                         type="button"
                         onClick={requestOtp}
+                        disabled={!loginReadyV1 || loginBusyV1}
                         className="mt-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-700 px-5 py-4 text-sm font-black text-white shadow-xl shadow-teal-100 transition hover:-translate-y-0.5 hover:shadow-2xl active:translate-y-0"
                       >
                         Kirim OTP
@@ -2893,6 +2910,7 @@ export default function WellnessParticipantPortalPage() {
                         <button
                           type="button"
                           onClick={verifyOtp}
+                          disabled={!loginReadyV1 || loginBusyV1}
                           className="mt-1 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-teal-600 to-cyan-700 px-5 py-4 text-sm font-black text-white shadow-xl shadow-teal-100 transition hover:-translate-y-0.5 hover:shadow-2xl active:translate-y-0"
                         >
                           Verifikasi OTP & Masuk
@@ -2901,10 +2919,12 @@ export default function WellnessParticipantPortalPage() {
                         <button
                           type="button"
                           onClick={requestOtp}
+                        disabled={!loginReadyV1 || loginBusyV1}
                           className="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-xs font-black text-slate-600 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700"
                         >
                           Kirim Ulang OTP
                         </button>
+                        <button type="button" disabled={loginBusyV1} onClick={() => {setStep("request");setForm(prev=>({...prev,otp:""}));setCompanyListRetryV3(v=>v+1);setMessage("");}} className="rounded-2xl border border-slate-200 px-5 py-3 text-xs font-bold text-slate-600">Ubah email / perusahaan</button>
                       </div>
                     )}
                   </div>

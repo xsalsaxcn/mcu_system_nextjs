@@ -121,7 +121,7 @@ function WellnessSettings() {
 
   // Verify the actual public API, not just the inferred master status.
   const [portalRefresh, setPortalRefresh] = useState(0);
-  const [portalList, setPortalList] = useState<{ key: string; state: string; listed: boolean; marker?: string; source?: string }>({ key: "", state: "loading", listed: false });
+  const [portalList, setPortalList] = useState<{ key: string; state: string; listed: boolean; marker?: string; source?: string; mode?: string; domains?: string[] }>({ key: "", state: "loading", listed: false });
   const portalKey = selectedCompanyId + ":" + String(selectedCompany?.name ?? "") + ":" + String(selectedCompany?.is_active);
   useEffect(() => {
     if (!selectedCompanyId) return;
@@ -134,7 +134,7 @@ function WellnessSettings() {
         const result = await response.json();
         if (!response.ok || !result.ok || !Array.isArray(result.companies)) throw new Error("list");
         if (active) setPortalList({ key: portalKey, state: "ready",
-          listed: isListedWellnessCompany(result.companies, selectedCompanyId), marker: String(result.marker || ""), source: String(result.source || "") });
+          listed: isListedWellnessCompany(result.companies, selectedCompanyId), mode: result.companies.find((c:any)=>String(c.id)===selectedCompanyId)?.registration_mode, domains: result.companies.find((c:any)=>String(c.id)===selectedCompanyId)?.registration_domains, marker: String(result.marker || ""), source: String(result.source || "") });
       })
       .catch(() => { if (active) setPortalList({ key: portalKey, state: "error", listed: false }); })
       .finally(() => window.clearTimeout(timer));
@@ -483,7 +483,8 @@ function WellnessSettings() {
             companyId={selectedCompanyId} companyName={selectedCompany?.name || ""}
             policy={registrationPolicy} ready={registrationReady} editable={canManageCoachAccounts}
             loading={loading} kelompokList={kelompokList} childGroupList={childGroupList}
-            save={async (payload: any) => { await post({ action: "save_registration_policy", companyId: selectedCompanyId, ...payload }, "Metode pendaftaran berhasil disimpan."); }}
+            portalMode={portalListCurrent?.mode} portalDomains={portalListCurrent?.domains}
+            save={async (payload: any) => { const result=await post({ action: "save_registration_policy", companyId: selectedCompanyId, ...payload }, "Metode pendaftaran berhasil disimpan."); if(result) {setPortalRefresh(v=>v+1);setMessage("Metode tersimpan. Memeriksa status portal peserta.");} }}
           /> : null}
           {selectedCompanyId && canManageCoachAccounts ? <CompanySheetSetupCard
             key={selectedCompanyId + ":" + (sheetDraft?.updated_at || "") + ":" + (sheetConnection?.verified_at || "")}
@@ -578,9 +579,9 @@ function WellnessSettings() {
 }
 
 
-function RegistrationPolicyCard({ companyId, companyName, policy, ready, editable, loading, kelompokList, childGroupList, save }: {
+function RegistrationPolicyCard({ companyId, companyName, policy, ready, editable, loading, kelompokList, childGroupList, portalMode, portalDomains, save }: {
   companyId: string; companyName: string; policy: any; ready: boolean; editable: boolean; loading: boolean;
-  kelompokList: any[]; childGroupList: any[]; save: (payload: any) => Promise<void>;
+  kelompokList: any[]; childGroupList: any[]; portalMode?: string; portalDomains?: string[]; save: (payload: any) => Promise<void>;
 }) {
   const [mode, setMode] = useState(policy?.mode === "open_domain" ? "open_domain" : "import_only");
   const [domains, setDomains] = useState<string>((policy?.domains || []).join(", "));
@@ -604,6 +605,8 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
       <p className="mt-1 text-sm font-semibold text-slate-500">{companyName}</p>
       {!ready ? <p className="mt-3 text-sm font-bold text-amber-700">Setting pendaftaran belum siap. Hubungi Administrator.</p> : <>
         <p className="mt-3 text-xs font-bold text-teal-800">Status tersimpan: {savedOpen ? "Pendaftaran terbuka (domain email)" : "Peserta ditentukan / import"}</p>
+        <p className="mt-1 text-xs font-bold text-slate-600">Mode portal aktual: {portalMode === "open_domain" ? "Email perusahaan + OTP" : portalMode === "import_only" ? "Kode Karyawan + email + OTP" : "Belum terkonfirmasi"}</p>
+        {portalMode && (portalMode !== (savedOpen ? "open_domain" : "import_only") || (savedOpen && JSON.stringify(portalDomains || []) !== JSON.stringify(policy?.domains || []))) ? <p role="alert" className="mt-2 text-xs font-bold text-amber-800">Setting tersimpan dan mode portal belum sesuai. Cek ulang status portal; jangan buat perusahaan duplikat.</p> : null}
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <label className={`rounded-2xl border p-4 cursor-pointer ${mode === "open_domain" ? "border-teal-500 bg-teal-50" : "border-slate-200"}`}>
             <input type="radio" name="registrationMode" checked={mode === "open_domain"} disabled={disabled} onChange={() => setMode("open_domain")} />
@@ -632,7 +635,7 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
               <option value="">Tanpa group tambahan</option>{childGroupList.filter(item => String(item.parent_id) === kelompokId && (item.is_active == null || enabled(item.is_active))).map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
             </select>
           </label>
-          <p className="text-xs text-slate-500">Peserta memperoleh kode login otomatis setelah OTP. Tanggal mulai program adalah hari aktivasi (WIB).</p>
+          <p className="text-xs text-slate-500">Peserta login menggunakan email perusahaan dan OTP, tanpa kode karyawan. Tanggal mulai program adalah hari aktivasi (WIB).</p>
         </div> : null}
         {editable ? <button type="button" disabled={disabled || (mode === "open_domain" && (!domains.trim() || !kelompokId))} onClick={() => save({ mode, domains: domains.split(",").map(d => d.trim()).filter(Boolean), kelompokId, groupUnitId })} className="mt-4 w-full rounded-2xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50">Simpan Metode Pendaftaran</button> : null}
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -641,7 +644,7 @@ function RegistrationPolicyCard({ companyId, companyName, policy, ready, editabl
             <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin + signupPath); setCopied(true); } catch { setCopied(false); } }} className="rounded-2xl border border-teal-200 p-3 text-sm font-bold text-teal-800">{copied ? "Link tersalin" : "Salin Link Pendaftaran"}</button>
           </> : <a href={`/wellness/import?company_id=${encodeURIComponent(companyId)}`} className="rounded-2xl bg-teal-50 p-3 text-center text-sm font-bold text-teal-800">Import Data Peserta</a>}
         </div>
-        <p className="mt-3 text-xs text-slate-500">Perubahan metode hanya mengatur pendaftaran baru. Peserta yang sudah tercatat tetap dapat login sesuai aksesnya.</p>
+        <p className="mt-3 text-xs text-slate-500">Mode ini mengatur login dan pendaftaran. Mode terbuka memerlukan email domain yang diizinkan dan tercatat unik; peserta yang sudah terdaftar tidak perlu daftar ulang.</p>
       </>}
     </section>
   );

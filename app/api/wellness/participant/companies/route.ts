@@ -40,7 +40,7 @@ export async function GET() {
       registration_mode: row.registration_mode,
       registration_domains: row.registration_domains,
     })).filter((row: any) => Number.isSafeInteger(row.id) && row.id > 0 && row.name);
-    return NextResponse.json({ ok: true, marker, source, companies }, { headers });
+    return NextResponse.json({ ok: true, marker, auth_flow: "WELLNESS_EMAIL_ONLY_LOGIN_V1", source, companies }, { headers });
   } catch {
     return NextResponse.json({ ok: false, marker, message: "Daftar perusahaan gagal dimuat. Coba lagi.", companies: [] }, { status: 500, headers });
   }
