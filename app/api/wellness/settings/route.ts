@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { isWellnessCompanyActive, isWellnessCompanyExplicitlyInactive } from "@/lib/wellness/companyVisibility";
 import crypto from "crypto";
-import { publicSheetSetupConfig, verifyCompanySheet, SheetSetupError, parseCompanySpreadsheetLink, sheetSetupConfig, isProtectedLegacyCompany } from "@/lib/wellness/companySheetSetup";
+import { publicSheetSetupConfig, verifyCompanySheet, probeVerifiedCompanySheet, SheetSetupError, parseCompanySpreadsheetLink, sheetSetupConfig, isProtectedLegacyCompany } from "@/lib/wellness/companySheetSetup";
 import { registrationDomains, validCorporateDomain } from "@/lib/wellness/domainRegistration";
 import { fail, ok } from "@/lib/server/response";
 import { getSessionUser } from "@/lib/server/session";
@@ -285,6 +285,43 @@ export async function POST(req: NextRequest) {
     }
 
     // WELLNESS_COMPANY_SHEET_SETUP_V1 - metadata only; never route submissions.
+    // WELLNESS_COMPANY_SHEET_ROUTING_PROBE_V1 — administrator-only synthetic probe.
+    if (action === "test_company_sheet_routing") {
+      if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator dapat menguji routing.", 403);
+      if (req.headers.get("origin") !== req.nextUrl.origin) return fail("Permintaan harus berasal dari portal administrator.", 403);
+      const companyId = optionalId(body.companyId);
+      if (!companyId) return fail("Pilih perusahaan yang valid.", 400);
+      try {
+        const config = sheetSetupConfig();
+        if (!config.ready || !config.legacyCompanyId || !config.legacySpreadsheetId) return fail("Pengaman legacy atau konfigurasi Google belum siap.", 503);
+        if (companyId === config.legacyCompanyId) return fail("Integrasi Guntner dilindungi.", 400);
+        const [legacy, target, connection, draft] = await Promise.all([
+          supabase.from("wellness_companies").select("id,name").eq("id", config.legacyCompanyId).maybeSingle(),
+          supabase.from("wellness_companies").select("id,name,is_active").eq("id", companyId).maybeSingle(),
+          supabase.from("wellness_company_sheet_connections").select("company_id,spreadsheet_id,tab_name,tab_exists,connection_state").eq("company_id", companyId).maybeSingle(),
+          supabase.from("wellness_company_sheet_drafts").select("company_id,spreadsheet_id").eq("company_id", companyId).maybeSingle(),
+        ]);
+        if ([legacy, target, connection, draft].some(result => result.error)) return fail("Konfigurasi database belum terkonfirmasi.", 503);
+        if (!legacy.data || !isProtectedLegacyCompany(legacy.data.name) || !target.data ||
+            isProtectedLegacyCompany(target.data.name) || !isEnabled(target.data.is_active)) return fail("Master perusahaan atau pengaman Guntner tidak sesuai.", 400);
+        const id = connection.data?.spreadsheet_id;
+        if (!id || id === config.legacySpreadsheetId || draft.data?.spreadsheet_id !== id ||
+            connection.data?.tab_name !== "Form Responses" || connection.data?.tab_exists !== true ||
+            connection.data?.connection_state !== "verified_setup_only") return fail("Simpan dan verifikasi link perusahaan terlebih dahulu.", 409);
+        const [otherConnection, otherDraft] = await Promise.all([
+          supabase.from("wellness_company_sheet_connections").select("company_id").eq("spreadsheet_id", id).neq("company_id", companyId).limit(1),
+          supabase.from("wellness_company_sheet_drafts").select("company_id").eq("spreadsheet_id", id).neq("company_id", companyId).limit(1),
+        ]);
+        if (otherConnection.error || otherDraft.error) return fail("Eksklusivitas tujuan belum dapat diperiksa.", 503);
+        if (otherConnection.data?.length || otherDraft.data?.length) return fail("Spreadsheet dipakai perusahaan lain.", 409);
+        const probe = await probeVerifiedCompanySheet(companyId, String(id));
+        return ok({ probe });
+      } catch (error: unknown) {
+        if (error instanceof SheetSetupError) return fail(error.message, error.status);
+        return fail("Uji Google Sheets gagal atau melewati batas waktu. Periksa tab dummy sebelum mengulang.", 503);
+      }
+    }
+
     if (action === "verify_company_sheet_setup") {
       if (!canCreateWellnessCompany(user.role)) return fail("Hanya Administrator yang dapat mengatur integrasi Google Sheets.", 403);
       const companyId = optionalId(body.companyId);

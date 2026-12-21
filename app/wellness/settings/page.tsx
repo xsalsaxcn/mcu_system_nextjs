@@ -683,6 +683,33 @@ function CompanySheetSetupCard({companyId,companyName,config,connection,draft,re
   } catch {}
   const savedId = draft?.spreadsheet_id || connection?.spreadsheet_id;
   const verifyDisabled = disabled || !ready || !draftReady || !config?.ready || !inputId || inputId !== savedId;
+  // WELLNESS_COMPANY_SHEET_ROUTING_PROBE_V1
+  const [probeLoading, setProbeLoading] = useState(false);
+  const [probeResult, setProbeResult] = useState<any>(null);
+  const [probeError, setProbeError] = useState("");
+  const probeDisabled = disabled || probeLoading || !ready || !draftReady || !config?.ready ||
+    !connection?.tab_exists || !draft?.spreadsheet_id || draft.spreadsheet_id !== connection?.spreadsheet_id ||
+    inputId !== draft.spreadsheet_id;
+  async function runRoutingProbe() {
+    if (probeDisabled) return;
+    setProbeLoading(true); setProbeResult(null); setProbeError("");
+    try {
+      const response = await fetch("/api/wellness/settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test_company_sheet_routing", companyId }),
+        cache: "no-store",
+      });
+      const json = await response.json();
+      if (!response.ok || !json.ok) throw new Error(json.message || json.error || "Uji routing gagal.");
+      const result = json.probe ?? json.data?.probe;
+      if (!result || String(result.companyId) !== String(companyId) || result.spreadsheetId !== savedId ||
+          result.headerCheck !== true || result.readback !== true || result.cleanup !== true || result.liveRouting !== false)
+        throw new Error("Hasil uji belum terkonfirmasi.");
+      setProbeResult(result);
+    } catch (error: unknown) {
+      setProbeError(error instanceof Error ? error.message : "Uji routing gagal. Periksa tab dummy sebelum mengulang.");
+    } finally { setProbeLoading(false); }
+  }
   async function copyEmail() {
     try { await navigator.clipboard.writeText(config.accountEmail); setCopied(true); }
     catch { setMessage("Salin alamat email sistem secara manual."); }
@@ -724,6 +751,16 @@ function CompanySheetSetupCard({companyId,companyName,config,connection,draft,re
         <div className="break-all text-xs">ID: {connection.spreadsheet_id}</div>
         <div>Tab Form Responses: {connection.tab_exists ? "Ada" : "Belum ada"}</div>
         <div className="text-xs">Status: setup saja, bukan tujuan submission aktif.</div>
+        <button type="button" disabled={probeDisabled} onClick={runRoutingProbe} className="mt-3 w-full rounded-2xl bg-teal-700 px-4 py-3 text-sm font-black text-white disabled:opacity-50">{probeLoading ? "Menguji Sheet..." : "Uji Routing Dummy"}</button>
+        <p className="mt-2 text-xs">Uji otomatis menulis, membaca, dan menghapus tab sementara. Tidak mengirim data peserta atau mengaktifkan submission asli.</p>
+        {probeError ? <p role="alert" className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{probeError}</p> : null}
+        {probeResult && probeResult.spreadsheetId === inputId && String(probeResult.companyId) === String(companyId) ? <div role="status" className="mt-2 rounded-xl bg-white p-3 text-sm">
+          <div className="font-black text-teal-800">PASS · Uji Sheet perusahaan</div>
+          <div>Company ID: {companyId}</div>
+          <div className="break-all">Sheet ID: {probeResult.spreadsheetId}</div>
+          <div>Header template, tulis/baca dummy, dan pembersihan: berhasil.</div>
+          <div className="mt-1 text-xs text-amber-800">Submission asli masih belum aktif. Uji ini bukan pengujian seluruh jalur submission.</div>
+        </div> : null}
       </div> : null}
     </>}
   </section>;
