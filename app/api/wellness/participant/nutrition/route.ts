@@ -20,6 +20,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { getParticipantFromPortalSession } from "@/lib/wellness/portalAuth";
+import {foodAiLegacySaveAllowed,verifyFoodReceipt,validateFoodPhotoItems,buildAiNutritionResult} from "@/lib/wellness/foodPhotoAi";
 import {
   fetchWellnessGoogleSheetRows,
   googleSheetRowsToFoodLogs,
@@ -1129,11 +1130,25 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Existing route always appends to the one legacy webhook. Fail closed for new tenants.
+    // The legacy company ID is the verified production catalog ID 2; never infer from client fields.
+    if(Number(participant.wellness_company_id)!==2){
+      return NextResponse.json({ok:false,message:"Routing penyimpanan nutrisi perusahaan ini belum terverifikasi. Data tidak dikirim ke spreadsheet perusahaan lain."},{status:409});
+    }
     assertWebhookConfigured();
 
     const { body, photo } = await parseRequestBody(req);
 
-    const foodName = clean(
+    const aiRequested=body.nutrition_ai_mode==="gemini_photo_reviewed_v1";
+    let aiResult:ReturnType<typeof buildAiNutritionResult>|null=null;
+    if(aiRequested){
+      if(!foodAiLegacySaveAllowed(participant)||!verifyFoodReceipt(participant,body.nutrition_ai_receipt)){
+        return NextResponse.json({ok:false,message:"Estimasi AI sudah kedaluwarsa atau penyimpanan belum terverifikasi. Analisis ulang atau gunakan input manual."},{status:409});
+      }
+      try{aiResult=buildAiNutritionResult(validateFoodPhotoItems(JSON.parse(body.nutrition_ai_items||"null")));}
+      catch{return NextResponse.json({ok:false,message:"Estimasi AI tidak valid. Periksa kembali nama makanan, porsi dan kalori."},{status:400});}
+    }
+    const foodName = aiResult?.original_food_name || clean(
       body?.food_name ||
         body?.foodName ||
         body?.makanan,
@@ -1199,8 +1214,8 @@ const portionMultiplierRaw = Number(
 const portionMultiplier = Number.isFinite(portionMultiplierRaw)
   ? portionMultiplierRaw
   : 0;
-    const portion = clean(body?.portion || body?.porsi) || null;
-    const notes = clean(body?.notes || body?.catatan) || null;
+    const portion = aiResult ? aiResult.breakdown.map(row=>row.input_name+": "+row.portion_fraction+(row.grams?" ("+row.grams+" g)":"")).join(", ") : clean(body?.portion || body?.porsi) || null;
+    const notes = aiResult ? [clean(body?.notes || body?.catatan),"Sumber kalori: estimasi foto Gemini, dikonfirmasi peserta (bukan pengukuran pasti)."].filter(Boolean).join(" | ") : clean(body?.notes || body?.catatan) || null;
 
     const companyName =
       clean(
@@ -1213,7 +1228,7 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
     // WELLNESS_NUTRITION_FAST_SAVE_BACKEND_V126M100_4A2
     // Validate only selected master rows; preserve old full-master path as fallback.
     let calorieResult =
-      await resolveSubmittedNutritionFastV126M100_4A2(
+      aiResult || await resolveSubmittedNutritionFastV126M100_4A2(
         supabase,
         body,
         foodName,
@@ -1302,7 +1317,7 @@ const portionMultiplier = Number.isFinite(portionMultiplierRaw)
         photoResult?.publicUrl ||
         photoResult?.driveUrl ||
         null,
-      calorie_source: "wellness_food_calories",
+      calorie_source: aiResult ? "gemini_photo_reviewed_v1" : "wellness_food_calories",
       calorie_match_status: calorieResult.calorie_match_status,
       detected_foods_text: calorieResult.detected_foods_text,
       food_breakdown: calorieResult.breakdown,

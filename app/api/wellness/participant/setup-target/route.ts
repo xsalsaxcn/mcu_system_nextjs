@@ -2,7 +2,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/server/supabaseAdmin";
 import {getPortalToken,hashSecret} from "@/lib/wellness/portalAuth";
-import {selfTargetContext,currentSelfTargets,ownTimeline,calculateSelfTarget,validateSelfTargetChanges,todayWib} from "@/lib/wellness/participantSelfTarget";
+import {selfTargetContext,currentSelfTargets,ownTimeline,calculateSelfTarget,validateSelfTargetChanges,todayWib,loadSelfTargetBmiProfile} from "@/lib/wellness/participantSelfTarget";
 export const dynamic="force-dynamic";
 export const fetchCache="force-no-store";
 export const runtime="nodejs";
@@ -27,7 +27,8 @@ export async function GET(req:NextRequest){
   if(accessOnly)return json({ok:true,enabled:ctx.enabled,marker:"WELLNESS_PARTICIPANT_SELF_TARGET_V1"});
   if(!ctx.enabled)return json({ok:false,enabled:false,message:"Setup Target tidak tersedia untuk metode pendaftaran perusahaan ini."},403);
   if(!validData(ctx))return json({ok:false,message:"Riwayat target belum dapat dimuat. Hubungi admin."},503);
-  return json({ok:true,enabled:true,...publicData(ctx)});
+  const bmi_profile=await loadSelfTargetBmiProfile(supabase,ctx.participant);
+  return json({ok:true,enabled:true,...publicData(ctx),bmi_profile});
  }catch(e){return json({ok:false,enabled:false,message:"Setup Target belum tersedia. Hubungi admin."},503);}
 }
 export async function POST(req:NextRequest){

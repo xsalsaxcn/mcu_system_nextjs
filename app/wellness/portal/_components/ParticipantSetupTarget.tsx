@@ -56,6 +56,13 @@ export default function ParticipantSetupTarget({onSaved}:{onSaved:()=>Promise<vo
   catch(e:any){setError(true);setMessage(e.message||"Rekomendasi gagal dihitung.");}
   finally{setBusy(false);}
  };
+ // WELLNESS_LIVE_BMI_V1: displayed BMI follows the same stored-profile priority as the calculator.
+ const stored=data?.bmi_profile;
+ const height=Number(stored?.height_cm)||Number(profile.height_cm);
+ const weight=Number(stored?.weight_kg)||Number(profile.weight_kg);
+ const age=Number(stored?.age_years)||Number(profile.age_years);
+ const bmi=height>=120&&height<=230&&weight>=25&&weight<=350 ? weight/(height/100)**2 : 0;
+ const bmiCategory=!(age>=18)?"Kategori dewasa belum dapat ditentukan":bmi<18.5?"Berat badan kurang":bmi<25?"Rentang normal":bmi<30?"Berat badan berlebih":"Obesitas";
  const r=preview?.calculation?.recommendation;
  const b=preview?.calculation?.baseline;
  const clinical=preview?.calculation?.clinical;
@@ -75,7 +82,7 @@ export default function ParticipantSetupTarget({onSaved}:{onSaved:()=>Promise<vo
   try{
    const json=await request({action:"save",version:data.version,profile,targets:draft,month,comment});
    setMessage(json.message||"Target tersimpan.");
-   if(json.version)setData(json);
+   if(json.version)setData((previous:any)=>({...previous,...json}));
    if(!json.verified){setLocked(true);setError(true);return;}
    setDraft(emptyDraft());setComment("");setPreview(null);setMonth(-1);
    try{await onSaved();}catch{setMessage("Target tersimpan; muat ulang portal untuk melihat perubahannya.");}
@@ -92,10 +99,16 @@ export default function ParticipantSetupTarget({onSaved}:{onSaved:()=>Promise<vo
     <h3 className="font-black text-slate-900">Kalkulator rekomendasi target</h3>
     <p className="mt-1 text-xs text-slate-600">Menggunakan riwayat aktivitas 14 hari dan data kesehatan yang tersedia. Data tambahan di bawah hanya dipakai untuk kalkulasi jika data tersebut belum tersedia.</p>
     <div className="mt-3 grid grid-cols-2 gap-3">
-     <label className="text-xs font-bold text-slate-700">Usia (tahun, jika belum tercatat)<input type="number" min={18} max={119} className={input} value={profile.age_years} onChange={e=>updateProfile("age_years",e.target.value)} disabled={busy||locked}/></label>
+     <label className="text-xs font-bold text-slate-700">Usia (tahun, jika belum tercatat)<input type="number" min={18} max={119} className={input} value={stored?.age_years>0?stored.age_years:profile.age_years} onChange={e=>updateProfile("age_years",e.target.value)} disabled={busy||locked||stored?.age_years>0}/></label>
      <label className="text-xs font-bold text-slate-700">Jenis kelamin (jika belum tercatat)<select className={input} value={profile.gender} onChange={e=>updateProfile("gender",e.target.value)} disabled={busy||locked}><option value="">Pakai data tercatat</option><option value="female">Perempuan</option><option value="male">Laki-laki</option></select></label>
-     <label className="text-xs font-bold text-slate-700">Tinggi badan (cm, jika belum tercatat)<input type="number" step="0.1" className={input} value={profile.height_cm} onChange={e=>updateProfile("height_cm",e.target.value)} disabled={busy||locked}/></label>
-     <label className="text-xs font-bold text-slate-700">Berat badan (kg, jika belum tercatat)<input type="number" step="0.1" className={input} value={profile.weight_kg} onChange={e=>updateProfile("weight_kg",e.target.value)} disabled={busy||locked}/></label>
+     <label className="text-xs font-bold text-slate-700">Tinggi badan (cm, jika belum tercatat)<input type="number" step="0.1" className={input} value={stored?.height_cm>0?stored.height_cm:profile.height_cm} onChange={e=>updateProfile("height_cm",e.target.value)} disabled={busy||locked||stored?.height_cm>0}/></label>
+     <label className="text-xs font-bold text-slate-700">Berat badan (kg, jika belum tercatat)<input type="number" step="0.1" className={input} value={stored?.weight_kg>0?stored.weight_kg:profile.weight_kg} onChange={e=>updateProfile("weight_kg",e.target.value)} disabled={busy||locked||stored?.weight_kg>0}/></label>
+     <div className="col-span-2 rounded-2xl border border-teal-100 bg-teal-50 p-4">
+      <h4 className="text-sm font-black text-teal-950">Kalkulator BMI</h4>
+      <div className="mt-2 flex flex-wrap items-center gap-3"><p className="text-3xl font-black text-teal-900">{bmi>0?bmi.toLocaleString("id-ID",{minimumFractionDigits:1,maximumFractionDigits:1}):"—"} <span className="text-xs font-normal">kg/m²</span></p>{bmi>0?<p className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-700">{bmiCategory}</p>:<p className="text-xs text-slate-600">Isi BB dan TB untuk menghitung BMI.</p>}</div>
+      {bmi>0?<p className="mt-1 text-xs text-slate-600">{weight} kg ÷ ({height/100} m × {height/100} m) · {stored?.height_cm>0&&stored?.weight_kg>0?stored.source:"Data kalkulasi mandiri"}</p>:null}
+      <p className="mt-2 text-xs text-slate-600">BMI adalah indikator skrining, bukan diagnosis. Kategori dewasa menggunakan batas WHO umum; bukan untuk kehamilan atau anak.</p>
+     </div>
      <label className="col-span-2 text-xs font-bold text-slate-700">Goal BB (kg, opsional)<input type="number" step="0.1" className={input} value={profile.goal_weight_kg} placeholder="Gunakan rekomendasi sistem" onChange={e=>updateProfile("goal_weight_kg",e.target.value)} disabled={busy||locked}/></label>
     </div>
     <label className="mt-4 flex gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700"><input type="checkbox" checked={profile.adult_health_confirmed} onChange={e=>updateProfile("adult_health_confirmed",e.target.checked)} disabled={busy||locked}/>Saya berusia 18 tahun atau lebih, tidak sedang hamil/menyusui, dan tidak memiliki kondisi atau anjuran medis yang memerlukan pengaturan aktivitas atau nutrisi khusus. Jika ragu, konsultasikan dengan Nakes.</label>

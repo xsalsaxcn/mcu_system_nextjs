@@ -31,6 +31,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import ParticipantPortalMenu from "./_components/ParticipantPortalMenu";
 import ParticipantSetupTarget from "./_components/ParticipantSetupTarget";
+import GeminiFoodPhoto, { type AppliedFoodPhoto } from "./_components/GeminiFoodPhoto";
 import AchievementChartsTab from "./_components/AchievementChartsTab";
 import WorkoutLogResponsive from "./_components/WorkoutLogResponsive";
 import SupportChatPanel from "@/components/wellness/SupportChatPanel";
@@ -2110,7 +2111,9 @@ export default function WellnessParticipantPortalPage() {
     }
   }
 
-  async function saveNutrition(): Promise<{ ok: boolean; message: string }> {
+  async function saveNutrition(ai?: AppliedFoodPhoto | null): Promise<{ ok: boolean; message: string }> {
+    const submittedForm = ai ? {...nutritionForm,food_name:ai.items.map(r=>r.name).join(", "),portion:ai.items.map(r=>r.name+" "+r.portion).join(", "),estimated_calories:String(ai.items.reduce((n,r)=>n+r.calories,0)),calories:String(ai.items.reduce((n,r)=>n+r.calories,0))} : nutritionForm;
+    if (ai && !ai.saveAllowed) return {ok:false,message:"Routing Google Sheets perusahaan ini belum terverifikasi."};
     if (nutritionSubmitInFlightV126L.current) {
       const duplicateMessage =
         "Data nutrisi sedang diproses. Mohon tunggu.";
@@ -2122,9 +2125,9 @@ export default function WellnessParticipantPortalPage() {
     }
 
     const missing: string[] = [];
-    if (!clean(nutritionForm.log_date)) missing.push("Tanggal");
-    if (!clean(nutritionForm.meal_type)) missing.push("Waktu Makan");
-    if (!clean(nutritionForm.food_name)) missing.push("Nama Makanan");
+    if (!clean(submittedForm.log_date)) missing.push("Tanggal");
+    if (!clean(submittedForm.meal_type)) missing.push("Waktu Makan");
+    if (!clean(submittedForm.food_name)) missing.push("Nama Makanan");
 
     if (missing.length > 0) {
       const validationMessage = `Data belum lengkap: ${missing.join(", ")}.`;
@@ -2145,12 +2148,13 @@ export default function WellnessParticipantPortalPage() {
     }, 30000);
 
     const fingerprintSourceV126M17 = JSON.stringify([
-      clean(nutritionForm.log_date),
-      clean(nutritionForm.meal_type),
-      clean(nutritionForm.food_name),
-      clean(nutritionForm.portion),
-      clean(nutritionForm.notes),
-      clean((nutritionForm as any).estimated_calories),
+      clean(submittedForm.log_date),
+      clean(submittedForm.meal_type),
+      clean(submittedForm.food_name),
+      clean(submittedForm.portion),
+      clean(submittedForm.notes),
+      clean((submittedForm as any).estimated_calories),
+      ai ? JSON.stringify(ai.items) : "",
       nutritionPhoto?.name || "",
       nutritionPhoto?.size || 0,
       nutritionPhoto?.lastModified || 0,
@@ -2227,27 +2231,32 @@ export default function WellnessParticipantPortalPage() {
 
     const body = new FormData();
     body.append("submission_id", submissionId);
-    body.append("log_date", nutritionForm.log_date);
-    body.append("meal_type", nutritionForm.meal_type);
-    body.append("food_name", nutritionForm.food_name);
-    body.append("portion", nutritionForm.portion);
-    body.append("notes", nutritionForm.notes);
-    body.append("food_breakdown", clean((nutritionForm as any).food_breakdown));
+    body.append("log_date", submittedForm.log_date);
+    body.append("meal_type", submittedForm.meal_type);
+    body.append("food_name", submittedForm.food_name);
+    body.append("portion", submittedForm.portion);
+    body.append("notes", submittedForm.notes);
+    body.append("food_breakdown", clean((submittedForm as any).food_breakdown));
     body.append(
       "portion_breakdown",
-      clean((nutritionForm as any).portion_breakdown),
+      clean((submittedForm as any).portion_breakdown),
     );
     body.append(
       "estimated_calories",
-      clean((nutritionForm as any).estimated_calories),
+      clean((submittedForm as any).estimated_calories),
     );
-    body.append("calories", clean((nutritionForm as any).calories));
-    body.append("portion_group", clean((nutritionForm as any).portion_group));
+    body.append("calories", clean((submittedForm as any).calories));
+    body.append("portion_group", clean((submittedForm as any).portion_group));
     body.append(
       "portion_fraction",
-      clean((nutritionForm as any).portion_fraction),
+      clean((submittedForm as any).portion_fraction),
     );
 
+    if (ai) {
+      body.append("nutrition_ai_mode","gemini_photo_reviewed_v1");
+      body.append("nutrition_ai_receipt",ai.receipt);
+      body.append("nutrition_ai_items",JSON.stringify(ai.items));
+    }
     if (photoForUpload) {
       body.append(
         "photo",
@@ -5204,7 +5213,7 @@ function NutritionTab({
   photo: File | null;
   setPhoto: (file: File | null) => void;
   setValue: (key: string, value: string) => void;
-  saveNutrition: () => Promise<{ ok: boolean; message: string }>;
+  saveNutrition: (ai?: AppliedFoodPhoto | null) => Promise<{ ok: boolean; message: string }>;
   logs: any[];
 }) {
   const participantId = Number(
@@ -5217,6 +5226,8 @@ function NutritionTab({
       0,
   );
 
+  const legacyNutritionRouteVerified=Number(participant?.wellness_company_id)===2;
+  const [aiFood,setAiFood]=useState<AppliedFoodPhoto|null>(null);
   const [foodMaster, setFoodMaster] = useState<any[]>([]);
   const [foodSuggestionOpen, setFoodSuggestionOpen] = useState(false);
   const [portionMap, setPortionMap] = useState<Record<string, string>>({});
@@ -5470,7 +5481,7 @@ function NutritionTab({
     );
   }, [foodText, foodMaster, portionMap, quantityMap]);
 
-  const totalEstimatedCalories = parsedFoods.reduce((sum, item) => {
+  const totalEstimatedCalories = aiFood ? aiFood.items.reduce((sum,item)=>sum+item.calories,0) : parsedFoods.reduce((sum, item) => {
     return sum + Number(item.subtotal_calories || 0);
   }, 0);
 
@@ -5501,6 +5512,7 @@ function NutritionTab({
   }, [parsedFoods]);
 
   useEffect(() => {
+    if(aiFood)return;
     const payloadText = JSON.stringify(breakdownPayload);
     const portionText = parsedFoods
       .map(
@@ -5536,7 +5548,7 @@ function NutritionTab({
     if (clean(form.portion_fraction) !== "multi_food") {
       setValue("portion_fraction", "multi_food");
     }
-  }, [JSON.stringify(breakdownPayload), totalEstimatedCalories]);
+  }, [JSON.stringify(breakdownPayload), totalEstimatedCalories, aiFood]);
 
   // WELLNESS_NUTRITION_HISTORY_DROPDOWN_FILTER_V75
   // Riwayat memakai seluruh data yang tersedia. Filter tanggal hanya mengubah
@@ -5567,6 +5579,7 @@ function NutritionTab({
     : historyLogs.slice(0, 8);
 
   async function submitNutritionSmart() {
+    if(!legacyNutritionRouteVerified){setFormNotice("Routing penyimpanan perusahaan belum terverifikasi.");return;}
     const errors: Record<string, string> = {};
     if (!clean(form.log_date)) errors.log_date = "Tanggal belum diisi.";
     if (!clean(form.meal_type)) errors.meal_type = "Waktu makan belum dipilih.";
@@ -5589,9 +5602,10 @@ function NutritionTab({
 
     setSavingSmart(true);
     setFormNotice("Menyimpan laporan nutrisi...");
-    const result = await saveNutrition();
+    const result = await saveNutrition(aiFood);
     setFormNotice(result.message);
     if (result.ok) {
+      setAiFood(null);
       setFieldErrors({});
       setPortionMap({});
       setQuantityMap({});
@@ -5625,6 +5639,7 @@ function NutritionTab({
   }
 
   function chooseFoodSuggestionV126M35(item: any) {
+    setAiFood(null);
     const name = clean(item?.food_name || item?.name || item?.nama_makanan);
     if (!name) return;
 
@@ -5757,6 +5772,7 @@ function NutritionTab({
                   window.setTimeout(() => setFoodSuggestionOpen(false), 180)
                 }
                 onChange={(e) => {
+                  setAiFood(null);
                   setValue("food_name", e.target.value);
                   setFoodSuggestionOpen(true);
                   setFieldErrors((previous) => ({ ...previous, food_name: "" }));
@@ -5831,33 +5847,10 @@ function NutritionTab({
             </div>
           ) : null}
 
-          <CompactAutoFoodBreakdownV43
-            foods={parsedFoods}
-            onChangePortion={changePortion}
-            onChangeQuantity={changeQuantity}
-          />
-
-          <label className="grid gap-2 text-xs font-black text-slate-700">
-            Upload Foto
-            <div className="flex items-center gap-3 rounded-[1.4rem] border border-dashed border-teal-200 bg-[#f4fbfa] p-3">
-              <label className="shrink-0 cursor-pointer rounded-2xl bg-white px-4 py-3 text-xs font-black text-teal-700 shadow-sm">
-                Pilih Foto
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(event) =>
-                    setPhoto(event.target.files?.[0] || null)
-                  }
-                  className="hidden"
-                />
-              </label>
-
-              <div className="min-w-0 flex-1 truncate text-xs font-bold text-slate-500">
-                {photo ? photo.name : "Belum ada foto dipilih"}
-              </div>
-            </div>
-          </label>
-
+          {aiFood ? <div className="rounded-xl bg-teal-50 p-3 text-xs font-bold text-teal-900">Estimasi foto Gemini telah dikonfirmasi: {fmtNumber(totalEstimatedCalories,0)} kkal. Data bukan hasil pengukuran langsung.</div> : <CompactAutoFoodBreakdownV43 foods={parsedFoods} onChangePortion={changePortion} onChangeQuantity={changeQuantity}/>}
+          <GeminiFoodPhoto photo={photo} setPhoto={setPhoto} disabled={savingSmart} applied={Boolean(aiFood)}
+            onInvalidate={()=>setAiFood(null)}
+            onApply={value=>{setAiFood(value);setValue("food_name",value.items.map(r=>r.name).join(", "));setFoodSuggestionOpen(false);setFieldErrors(previous=>({...previous,food_name:""}));}}/>
           <label className="grid gap-2 text-xs font-black text-slate-700">
             Catatan
             <textarea
@@ -5869,8 +5862,7 @@ function NutritionTab({
           </label>
 
           <div className="rounded-[1.4rem] bg-teal-50 p-3 text-[11px] font-bold leading-5 text-teal-900">
-            Peserta tidak perlu mengisi kalori manual. Sistem mencocokkan
-            makanan dengan Master KaloriData.
+            {aiFood ? "Estimasi AI ditinjau peserta dan tidak dianggap sebagai nilai dari Master KaloriData." : "Jika tidak menggunakan AI, makanan tetap dicocokkan dengan Master KaloriData."}
           </div>
 
           {formNotice ? (
@@ -5888,18 +5880,19 @@ function NutritionTab({
             </div>
           ) : null}
 
+          {!legacyNutritionRouteVerified?<p className="rounded-xl bg-amber-50 p-3 text-xs font-bold text-amber-900">Preview nutrisi tersedia. Penyimpanan menunggu routing Google Sheets perusahaan terverifikasi.</p>:null}
           <button
             type="button"
             onClick={submitNutritionSmart}
             disabled={
-              savingSmart ||
-              (foodMasterLoading && !foodBreakdownReadyV126M105)
+              savingSmart || !legacyNutritionRouteVerified ||
+              (aiFood ? !aiFood.saveAllowed : (foodMasterLoading && !foodBreakdownReadyV126M105))
             }
             className="w-full rounded-[1.4rem] bg-teal-600 px-5 py-4 text-sm font-black text-white shadow-lg shadow-teal-100 disabled:opacity-50"
           >
             {savingSmart
               ? "Menyimpan..."
-              : foodMasterLoading && !foodBreakdownReadyV126M105
+              : !legacyNutritionRouteVerified || (aiFood && !aiFood.saveAllowed) ? "Penyimpanan belum terverifikasi" : !aiFood && foodMasterLoading && !foodBreakdownReadyV126M105
                 ? "Mencari KaloriData..."
                 : "Simpan Nutrisi"}
           </button>

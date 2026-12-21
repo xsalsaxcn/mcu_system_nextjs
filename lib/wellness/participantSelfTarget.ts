@@ -262,6 +262,20 @@ export async function selfTargetContext(supabase:any,sessionHash:string,includeD
  return data;
 }
 function finite(v:unknown,min:number,max:number) {const n=Number(v);return Number.isFinite(n)&&n>=min&&n<=max?n:0;}
+export async function loadSelfTargetBmiProfile(supabase:any,participant:any) {
+ const id=Number(participant.id);
+ const [checkup,mini,weights]=await Promise.all([
+   safeClinicalRows(supabase,"wellness_checkup_history",id,"checkup_date"),
+   safeClinicalRows(supabase,"wellness_mini_mcu_logs",id,"exam_date"),
+   safeClinicalRows(supabase,"wellness_weight_logs",id,"log_date")
+ ]);
+ const canonical=resolveCanonicalClinicalHistory({participant,databaseRows:checkup,sheetRows:[]});
+ const profile=latestClinicalProfile(participant,[{label:"Pemeriksaan NAKES",rows:canonical},{label:"Mini MCU",rows:mini},{label:"Log berat badan",rows:weights}]);
+ let age=Number(profile.age_years)||0;
+ const birth=profile.birth_date?new Date(profile.birth_date):null;
+ if(birth&&!Number.isNaN(birth.getTime())){const today=new Date(todayWib()+"T00:00:00Z");age=today.getUTCFullYear()-birth.getUTCFullYear()-(today.toISOString().slice(5,10)<birth.toISOString().slice(5,10)?1:0);}
+ return {height_cm:profile.height_cm||0,weight_kg:profile.weight_kg||0,age_years:age,source:profile.measurement_source||"Data tercatat"};
+}
 export async function calculateSelfTarget(supabase:any,participant:any,profileInput:any) {
  const participantId=Number(participant.id);
  const today=todayWib();
