@@ -321,6 +321,16 @@ export async function GET(req: NextRequest) {
     // Didik's first Portal bootstrap must already carry the same current
     // effective step target used by Coach, instead of waiting on a second
     // browser request that can leave the UI on the 8,000 fallback.
+    const managedCompanyV3=Number(participant.wellness_company_id)>0&&Number(participant.wellness_company_id)!==2;
+    let managedEffectiveTargetsV3: any=null;
+    if(managedCompanyV3){
+      try{
+        const timeline=await loadEffectiveTargetTimeline({supabase,participant});
+        const target=effectiveTargetsForDate(timeline,new Date());
+        managedEffectiveTargetsV3={nutrition_max_calories:Number(target.nutrition),workout_min_calories:Number(target.workout),
+          daily_step_target:Number(target.steps),duration_minutes:Number(target.duration_minutes),target_weight_kg:Number(target.weight_kg)};
+      }catch{/* display unavailable instead of 8,000 on managed self-targets */}
+    }
     let didikEffectiveStepTargetV1 = 0;
     if (Number(participant.id || 0) === 28) {
       try {
@@ -353,6 +363,8 @@ export async function GET(req: NextRequest) {
           profilePhoto.photo_preview_url || "",
         wellness_control:
           fitnessSettings,
+        ...(managedEffectiveTargetsV3?{daily_step_target:managedEffectiveTargetsV3.daily_step_target}:{}),
+        ...(managedCompanyV3?{wellness_effective_targets_verified:!!managedEffectiveTargetsV3}:{}),
         ...(Number(participant.id || 0) === 28 &&
         didikEffectiveStepTargetV1 > 0
           ? { daily_step_target: didikEffectiveStepTargetV1 }
@@ -367,6 +379,7 @@ export async function GET(req: NextRequest) {
         canonicalStreakPayload?.participant_id || participant.id,
       streak: canonicalStreakPayload?.streak || null,
       streak_targets:
+        managedCompanyV3 ? managedEffectiveTargetsV3 :
         Number(participant.id || 0) === 28 && didikEffectiveStepTargetV1 > 0
           ? {
               ...(canonicalStreakPayload?.targets || {}),

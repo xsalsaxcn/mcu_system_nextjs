@@ -3003,6 +3003,7 @@ export default function WellnessParticipantPortalPage() {
           <div className="space-y-6">
             {activeTab === "home" ? (
               <HomeTab
+                key={participant.id}
                 participant={participant}
                 nutritionLogs={nutritionLogs}
                 totals={totals}
@@ -3993,7 +3994,7 @@ function HomeTab({
   const [coachTargets, setCoachTargets] = useState({
     nutrition_max_calories: 0,
     workout_min_calories: 0,
-    daily_step_target: participantId === 28 ? 0 : 8000,
+    daily_step_target: participantId === 28 || isManagedNutritionV2 ? 0 : 8000,
     target_weight_kg: 0,
   });
 
@@ -4020,6 +4021,17 @@ function HomeTab({
     });
 
     const initialTargets = participant?.wellness_streak_targets || {};
+    if(isManagedNutritionV2){
+      if(participant?.wellness_effective_targets_verified===true && Number(initialTargets.daily_step_target)>0){
+        setCoachTargets({
+          nutrition_max_calories:asNumber(initialTargets.nutrition_max_calories),
+          workout_min_calories:asNumber(initialTargets.workout_min_calories),
+          daily_step_target:asNumber(initialTargets.daily_step_target),
+          target_weight_kg:asNumber(initialTargets.target_weight_kg),
+        });
+      }
+      return;
+    }
     setCoachTargets((current) => ({
       ...current,
       nutrition_max_calories:
@@ -4077,6 +4089,17 @@ function HomeTab({
       effectiveTargetResult?.targets
     ) {
       const effectiveTargets = effectiveTargetResult.targets;
+      if(isManagedNutritionV2){
+        if(effectiveTargetResult.marker==="HARMONIA_RUNTIME_READ_V3"){
+          setCoachTargets({
+            nutrition_max_calories:asNumber(effectiveTargets.nutrition_max_calories),
+            workout_min_calories:asNumber(effectiveTargets.workout_min_calories),
+            daily_step_target:asNumber(effectiveTargets.daily_step_target),
+            target_weight_kg:asNumber(effectiveTargets.target_weight_kg),
+          });
+        }
+        return;
+      }
       setCoachTargets((previous: any) => ({
         ...previous,
         nutrition_max_calories:
@@ -4098,6 +4121,7 @@ function HomeTab({
       }));
       return;
     }
+    if(isManagedNutritionV2)return; // Do not substitute an old unverified Coach-note target.
     const result = await fetch(
       `/api/wellness/portal/coach-notes?participant_id=${participantId}&t=${Date.now()}`,
       { cache: "no-store" },
@@ -4197,7 +4221,7 @@ function HomeTab({
     if (result?.ok && verified && sequence===streakReadRefV2.current &&
       (!isManagedNutritionV2 || result?.sources?.nutrition?.google_sheet_ok!==false)) {
       setParticipantStreakV126M23(verified);
-      setCoachTargets((previous) => ({
+      if(!isManagedNutritionV2)setCoachTargets((previous) => ({
         ...previous,
         nutrition_max_calories:
           asNumber(result?.targets?.nutrition_max_calories) ||
@@ -4324,7 +4348,9 @@ function HomeTab({
       : 0;
 
   const stepsTarget = asNumber(
-    participantId === 28
+    isManagedNutritionV2
+      ? coachTargets.daily_step_target
+      : participantId === 28
       ? didikCanonicalStepTargetV2 || coachTargets.daily_step_target || 0
       : coachTargets.daily_step_target ||
           participant?.daily_step_target ||
@@ -4569,7 +4595,7 @@ function HomeTab({
 
           <button
             type="button"
-            onClick={loadDirectNutrition}
+            onClick={()=>{void loadDirectNutrition();if(isManagedNutritionV2)void loadCoachTargets();}}
             className="rounded-full bg-slate-950 px-5 py-3 text-xs font-black text-white"
           >
             {nutritionLoading ? "Memuat..." : "Refresh Nutrisi"}

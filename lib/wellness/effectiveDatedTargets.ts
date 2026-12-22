@@ -343,6 +343,19 @@ export async function loadEffectiveTargetTimeline(params: {
     return buildEffectiveTargetTimeline({ participant: params.participant });
   }
 
+  // Fresh POST snapshot for non-legacy company targets; same note parser and
+  // effective-date algorithm as Setup Target. Never change Guntner history.
+  const companyId=Number(params.participant?.wellness_company_id||params.participant?.company_id);
+  if(companyId>0&&companyId!==2){
+    const result=await params.supabase.rpc("wellness_target_notes_snapshot_v3",{
+      p_company:companyId,p_participant:participantId
+    });
+    if(result.error||result.data?.version!=="HARMONIA_RUNTIME_READ_V3"||
+       Number(result.data?.participant_id)!==participantId||!Array.isArray(result.data?.notes))
+      throw new Error("Target efektif perusahaan belum terverifikasi.");
+    return buildEffectiveTargetTimeline({participant:params.participant,notes:result.data.notes});
+  }
+
   const { data, error } = await params.supabase
     .from("wellness_coach_notes")
     .select("*")

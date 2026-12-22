@@ -7,11 +7,13 @@ import { getSupabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { getParticipantFromPortalSession } from "@/lib/wellness/portalAuth";
 import {
   buildEffectiveTargetTimeline,
+  loadEffectiveTargetTimeline,
   effectiveTargetsForDate,
   effectiveTargetRevisionForDate,
 } from "@/lib/wellness/effectiveDatedTargets";
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 export const runtime = "nodejs";
 
 function clean(value: any) {
@@ -63,26 +65,24 @@ export async function GET(request: NextRequest) {
 
     // Deliberately load all participant notes, exactly like the V126M60 audit.
     // buildEffectiveTargetTimeline decides which rows are target revisions.
-    const noteResult = await supabase
-      .from("wellness_coach_notes")
-      .select("*")
-      .eq("participant_id", participantId)
-      .order("created_at", { ascending: false })
-      .limit(5000);
-
-    if (noteResult.error) throw noteResult.error;
-
+    const companyId=Number(participant.wellness_company_id||participant.company_id);
+    const managed=companyId>0&&companyId!==2;
     const effectiveDate = jakartaToday();
-    const timeline = buildEffectiveTargetTimeline({
-      participant,
-      notes: noteResult.data || [],
-    });
+    let timeline;
+    if(managed){
+      timeline=await loadEffectiveTargetTimeline({supabase,participant});
+    }else{
+      const noteResult=await supabase.from("wellness_coach_notes").select("*")
+        .eq("participant_id",participantId).order("created_at",{ascending:false}).limit(5000);
+      if(noteResult.error)throw noteResult.error;
+      timeline=buildEffectiveTargetTimeline({participant,notes:noteResult.data||[]});
+    }
     const target = effectiveTargetsForDate(timeline, effectiveDate);
     const revision = effectiveTargetRevisionForDate(timeline, effectiveDate);
 
     return json({
       ok: true,
-      marker: "WELLNESS_PARTICIPANT_EFFECTIVE_TARGETS_V126M61_1",
+      marker: "HARMONIA_RUNTIME_READ_V3",
       read_only: true,
       participant_id: participantId,
       code: clean(
@@ -104,7 +104,7 @@ export async function GET(request: NextRequest) {
     return json(
       {
         ok: false,
-        marker: "WELLNESS_PARTICIPANT_EFFECTIVE_TARGETS_V126M61_1",
+        marker: "HARMONIA_RUNTIME_READ_V3",
         read_only: true,
         message: error?.message || "Gagal membaca target efektif peserta.",
       },

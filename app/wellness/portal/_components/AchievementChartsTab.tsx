@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { wellnessStreakWorkoutCalories } from "@/lib/wellness/streak";
 
 // WELLNESS_CHART_DEVICE_PRIMARY_SOURCE_V72
@@ -82,8 +82,13 @@ export default function AchievementChartsTab({
   });
 
   const [loadingNutrition, setLoadingNutrition] = useState(false);
-
+  const managedV3=Number(participant?.wellness_company_id)>0&&Number(participant?.wellness_company_id)!==2;
+  const [readErrorV3,setReadErrorV3]=useState("");
+  const [effectiveV3,setEffectiveV3]=useState<any>(null);
+  const requestSeqV3=useRef(0);
+  const displayTargetsV3=effectiveV3|| (participant?.wellness_effective_targets_verified===true ? participant.wellness_streak_targets : null);
   const nutritionLimit = Number(
+    managedV3 ? displayTargetsV3?.nutrition_max_calories||0 :
     participant?.daily_calorie_limit ||
       participant?.target_calories ||
       participant?.calorie_limit ||
@@ -95,6 +100,7 @@ export default function AchievementChartsTab({
   // wellness_streak_targets dikirim oleh Portal participant payload dari canonical
   // participant streak target pipeline. Field legacy tetap hanya sebagai fallback.
   const workoutMinTarget = Number(
+    managedV3 ? displayTargetsV3?.workout_min_calories||0 :
     participant?.wellness_streak_targets?.workout_min_calories ||
       participant?.workout_min_calories ||
       participant?.workout_calorie_target ||
@@ -106,24 +112,24 @@ export default function AchievementChartsTab({
   async function loadNutritionChartData() {
     if (!participantId) return;
 
+    const seq=++requestSeqV3.current;
     setLoadingNutrition(true);
-
-    const result = await fetch(
-      `/api/wellness/portal/nutrition-direct?participant_id=${participantId}&t=${Date.now()}`,
-      { cache: "no-store" }
-    )
-      .then((response) => response.json())
-      .catch(() => null);
-
-    if (result?.ok) {
+    const [result,targetResult] = await Promise.all([
+      fetch(`/api/wellness/portal/nutrition-direct?participant_id=${participantId}&t=${Date.now()}`,{cache:"no-store",credentials:"include"}).then(r=>r.json()).catch(()=>null),
+      managedV3 ? fetch(`/api/wellness/participant/effective-targets?participant_id=${participantId}&t=${Date.now()}`,{cache:"no-store",credentials:"include"}).then(r=>r.json()).catch(()=>null) : Promise.resolve(null)
+    ]);
+    if(seq!==requestSeqV3.current)return;
+    if(result?.ok && (!managedV3||(result.marker==="HARMONIA_RUNTIME_READ_V3"&&Number(result.participant_id)===participantId&&result.sources?.google_sheet_ok===true))){
       setNutritionData(result);
-    }
-
+      setReadErrorV3("");
+    }else if(managedV3)setReadErrorV3("Riwayat nutrisi belum terverifikasi. Coba Refresh Grafik; jangan input ulang.");
+    if(managedV3&&targetResult?.ok&&targetResult.marker==="HARMONIA_RUNTIME_READ_V3"&&Number(targetResult.participant_id)===participantId)setEffectiveV3(targetResult.targets);
     setLoadingNutrition(false);
   }
 
   useEffect(() => {
-    loadNutritionChartData();
+    void loadNutritionChartData();
+    return ()=>{requestSeqV3.current++;};
   }, [participantId]);
 
   const nutritionSeries = useMemo(() => {
@@ -272,7 +278,7 @@ export default function AchievementChartsTab({
     googleFitTotalEnergySeriesV126M118.find((item) => item.date === todayKeyV73)?.value || 0
   );
 
-  const nutritionRedFlag = todayNutrition > nutritionLimit;
+  const nutritionRedFlag = (!managedV3||nutritionLimit>0) && todayNutrition > nutritionLimit;
   const workoutRedFlag =
     todayWorkout > 0 &&
     todayWorkout < workoutMinTarget;
@@ -304,6 +310,7 @@ export default function AchievementChartsTab({
           </button>
         </div>
 
+        {managedV3&&readErrorV3?<div role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-900">{readErrorV3}</div>:null}
         <div className="mt-5">
           <WorkoutMomentumSpotlight data={workoutSeries} target={workoutMinTarget} />
         </div>
@@ -317,11 +324,13 @@ export default function AchievementChartsTab({
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <ChartStatusCard
             title="Kalori masuk hari ini"
-            value={`${fmtNumber(todayNutrition, 0)} kkal`}
-            note={`Limit ${fmtNumber(nutritionLimit, 0)} kkal per hari`}
+            value={managedV3&&!nutritionData.ok?"—":`${fmtNumber(todayNutrition, 0)} kkal`}
+            note={managedV3&&!displayTargetsV3?"Target belum terverifikasi":`Limit ${fmtNumber(nutritionLimit, 0)} kkal per hari`}
             danger={nutritionRedFlag}
             dangerText="Red flag: konsumsi melebihi limit harian"
             safeText={
+              managedV3&&!nutritionData.ok ? "Riwayat sedang diverifikasi" :
+              managedV3&&!displayTargetsV3 ? "Target belum terverifikasi" :
               todayNutrition > 0
                 ? "Masih dalam batas harian"
                 : "Belum ada input nutrisi hari ini"

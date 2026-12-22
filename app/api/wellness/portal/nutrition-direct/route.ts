@@ -8,6 +8,7 @@ import {
 } from "@/lib/wellness/nutritionHistory";
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 export const runtime = "nodejs";
 // HARMONIA_NUTRITION_SUMMARY_V2
 
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest) {
     });
     const managedCompany = Number(fullParticipant.wellness_company_id)>0 && Number(fullParticipant.wellness_company_id)!==2;
     if(managedCompany && history.sources.google_sheet_ok !== true) {
-      return NextResponse.json({ok:false,message:"Riwayat nutrisi perusahaan belum berhasil dimuat. Coba refresh kembali."},{status:503,headers:{"Cache-Control":"no-store"}});
+      return NextResponse.json({ok:false,marker:"HARMONIA_RUNTIME_READ_V3",message:"Riwayat nutrisi perusahaan belum berhasil dimuat. Coba refresh kembali; jangan input ulang."},{status:503,headers:{"Cache-Control":"no-store"}});
     }
     const today = canonicalNutritionJakartaDate();
     const logs = history.logs || [];
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      marker: "HARMONIA_RUNTIME_READ_V3",
       participant_id: participantId,
       participant: fullParticipant,
       today,
@@ -90,7 +92,7 @@ export async function GET(request: NextRequest) {
       today_calories: todayCalories,
       has_today_data: todayLogs.length > 0,
       sources: history.sources,
-    });
+    },{headers:{"Cache-Control":"private, no-store, max-age=0","Vercel-CDN-Cache-Control":"no-store"}});
   } catch (error: any) {
     return NextResponse.json(
       { ok: false, message: error?.message || "Gagal memuat nutrisi." },

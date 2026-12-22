@@ -149,34 +149,60 @@ export async function adminNutritionSheet(supabase:any,companyId:number,action:s
  }finally{await release(supabase,companyId,lock.token);}
 }
 
-async function pageSlots(supabase:any,companyId:number,ids?:number[]){
- const out:any[]=[];
- for(let from=0;from<20000;from+=500){
-  let q=supabase.from("wellness_company_nutrition_slots").select("participant_id,submission_id,row_number,state,evidence_path").eq("company_id",companyId).eq("state","active").order("row_number").range(from,from+499);
-  // Read only the compact slot index; filter requested IDs locally to avoid oversized URL.
-  if(ids?.length && ids.length<=200)q=q.in("participant_id",ids);
-  const r=await q;if(r.error)fail("Indeks riwayat nutrisi belum siap.",503);
-  out.push(...(r.data||[]).filter((x:any)=>!ids?.length||ids.includes(Number(x.participant_id))));if((r.data||[]).length<500)return out;
- }return fail("Riwayat perusahaan melebihi batas pembacaan aman.",503);
-}
-// Read only specific requested company's active managed rows; no name/code matching and no legacy fallback.
+// HARMONIA_RUNTIME_READ_V3: atomic, fresh POST RPC snapshot. Do not trust cached
+// GET metadata or a stale empty slot query. Database index remains authoritative.
 export async function readCompanyNutritionRows(supabase:any,companyId:number,ids?:number[]){
- const routeResult=await supabase.from("wellness_company_nutrition_routes").select("enabled").eq("company_id",companyId).maybeSingle();
- if(routeResult.error)fail("Status routing belum dapat dibaca.",503);
- if(routeResult.data?.enabled!==true)return [];
- const m=await mapping(supabase,companyId);
- if(!m.route?.enabled)return [];
- const api=await client(m);const meta=await api.meta();getManagedTab(meta,m.route);
+ const c=sheetSetupConfig();
+ const participantIds=Array.from(new Set((ids||[]).map(Number)));
+ if(!positive(companyId)||companyId===2||!c.ready||c.legacyCompanyId!==2||!c.legacySpreadsheetId||
+    !participantIds.length||participantIds.length>5000||participantIds.some(x=>!positive(x)))
+  fail("Scope pembacaan nutrisi perusahaan tidak valid.",503);
+ const snap=await supabase.rpc("wellness_nutrition_read_snapshot_v3",{p_company:companyId,p_participants:participantIds});
+ if(snap.error||snap.data?.version!=="HARMONIA_RUNTIME_READ_V3")
+  fail("Snapshot nutrisi belum tersedia. Periksa instalasi SQL V3.",503);
+ const d=snap.data, route=d.route, id=clean(d.spreadsheet_id);
+ if(!d.scope_ok||!d.exclusive||!isProtectedLegacyCompany(d.legacy_name)||!isOn(d.company_active)||
+    isProtectedLegacyCompany(d.company_name)||!route||route.enabled!==true||
+    !/^[A-Za-z0-9_-]{20,150}$/.test(id)||id===c.legacySpreadsheetId||
+    d.draft_id!==id||route.spreadsheet_id!==id||d.connection_state!=="verified_setup_only"||d.tab_exists!==true||
+    Number(route.company_id)!==companyId||!Number.isInteger(route.sheet_tab_id))
+  fail("Routing nutrisi perusahaan belum aktif atau tujuan tidak cocok.",503);
+ const slots=Array.isArray(d.slots)?d.slots:null;
+ if(!slots||!Number.isInteger(d.active_count)||slots.length!==d.active_count||
+    !Number.isInteger(route.next_row)||route.next_row<2||route.next_row>20002)
+  fail("Snapshot indeks nutrisi tidak lengkap.",503);
+ const slotList=slots as any[];
+ const index=new Map<number,any>();
+ for(const slot of slotList){
+   const row=Number(slot.row_number);
+   if(slot.state!=="active"||!participantIds.includes(Number(slot.participant_id))||
+      !goodSubmission(clean(slot.submission_id))||!Number.isInteger(row)||row<2||
+      row>=route.next_row||index.has(row))fail("Indeks submission tidak cocok.",503);
+   index.set(row,slot);
+ }
+ const m={id,companyId,companyName:clean(d.company_name),route,config:c};
+ const api=await client(m);const meta=await api.meta();const tab=getManagedTab(meta,route);
  assertHeaders((await api.values("'Form Responses'!1:1"))[0]||[]);
- const slotList=await pageSlots(supabase,companyId,ids);
- if(!slotList.length)return [];
- const highest=Math.max(...slotList.map(s=>Number(s.row_number)));
- if(highest>20001)fail("Riwayat perusahaan melebihi batas pembacaan aman.");
- const rows=rowsFrom(await api.values("'Form Responses'!A2:"+last+highest));
- const index=new Map<number,any>(slotList.map(s=>[Number(s.row_number),s]));
+ // An empty ledger is authoritative only after checking the managed, reserved rows.
+ // Never read unrelated legacy files, invent entries, resurrect deleted rows, or mutate on GET.
+ const upper=Math.min(route.next_row-1,Number(tab.gridProperties.rowCount));
+ if(!Number.isInteger(upper)||upper<1)fail("Ukuran tab nutrisi tidak valid.",503);
+ const rows=upper>=2?rowsFrom(await api.values("'Form Responses'!A2:"+last+upper)):[];
  const verified=rows.filter(r=>{const slot=index.get(Number(r._rowNumber));return slot&&owns(r,companyId,Number(slot.participant_id),slot.submission_id);});
- // HARMONIA_NUTRITION_READBACK_V2: a missing active slot is not a confirmed zero.
- if(verified.length!==slotList.length)fail("Ada baris nutrisi aktif yang belum dapat diverifikasi. Coba refresh; jangan input ulang.",503);
+ if(verified.length!==slotList.length)
+  fail("Ada baris nutrisi aktif yang belum dapat diverifikasi. Coba refresh; jangan input ulang.",503);
+ // Pending writes are excluded; if a managed owned row is unexpectedly unindexed,
+ // report an inconsistency rather than silently presenting an empty success.
+ const excluded=new Map<number,any>((Array.isArray(d.inactive_slots)?d.inactive_slots:[]).map((x:any)=>[Number(x.row_number),x]));
+ for(const r of rows){
+  const pid=Number(r["Participant ID"]);
+  if(!participantIds.includes(pid)||!owns(r,companyId,pid,r["Submission ID"]))continue;
+  const n=Number(r._rowNumber);
+  if(index.has(n))continue;
+  const pending=excluded.get(n);
+  if(!pending||pending.state!=="pending"||Number(pending.participant_id)!==pid||pending.submission_id!==r["Submission ID"])
+   fail("Baris nutrisi milik peserta tidak memiliki indeks aktif yang sesuai.",503);
+ }
  return verified;
 }
 
